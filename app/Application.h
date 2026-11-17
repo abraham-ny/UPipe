@@ -6,6 +6,8 @@
 #include <QUrl>
 #include <QVariant>
 #include <QVariantList>
+#include <atomic>
+#include <thread>
 
 #include "core/database/DatabaseManager.h"
 #include "core/downloads/DownloadManager.h"
@@ -31,9 +33,18 @@ class UPipeApplication : public QObject
     Q_PROPERTY(QVariantList serviceCatalog READ serviceCatalog NOTIFY serviceCatalogChanged)
     Q_PROPERTY(QStringList recentSearches READ recentSearches NOTIFY recentSearchesChanged)
     Q_PROPERTY(int pendingDownloadCount READ pendingDownloadCount NOTIFY pendingDownloadCountChanged)
+    Q_PROPERTY(QVariantList downloadTasks READ downloadTasks NOTIFY pendingDownloadCountChanged)
+    Q_PROPERTY(bool workInProgress READ workInProgress NOTIFY workInProgressChanged)
+    Q_PROPERTY(QVariantMap extractedVideo READ extractedVideo NOTIFY extractedVideoChanged)
+    Q_PROPERTY(QVariantList feedResults READ feedResults NOTIFY feedResultsChanged)
+    Q_PROPERTY(QVariantList subscriptions READ subscriptions NOTIFY subscriptionsChanged)
+    Q_PROPERTY(QVariantList playlists READ playlists NOTIFY playlistsChanged)
+    Q_PROPERTY(QVariantList watchHistory READ watchHistory NOTIFY watchHistoryChanged)
+    Q_PROPERTY(int playbackPosition READ playbackPosition NOTIFY playbackPositionChanged)
 
 public:
     explicit UPipeApplication(QObject* parent = nullptr);
+    ~UPipeApplication() override;
 
     QString appName() const;
     QString version() const;
@@ -45,8 +56,8 @@ public:
     QStringList recentSearches() const;
 
     bool openDatabase(const QString& databasePath = QString());
-    bool setSetting(const QString& key, const QVariant& value);
-    QVariant getSetting(const QString& key, const QVariant& defaultValue = QVariant()) const;
+    Q_INVOKABLE bool setSetting(const QString& key, const QVariant& value);
+    Q_INVOKABLE QVariant getSetting(const QString& key, const QVariant& defaultValue = QVariant()) const;
     Q_INVOKABLE bool saveSearch(const QString& query, const QString& serviceId = QStringLiteral("soundcloud"));
     bool supportsSearch(const QString& serviceId) const;
     Q_INVOKABLE QVariantList search(const QString& serviceId, const QString& query, const QUrl& endpointOverride = QUrl());
@@ -55,7 +66,27 @@ public:
     Q_INVOKABLE bool downloadMedia(const QString& serviceId, const QString& mediaId, const QString& fileName = QStringLiteral("download.mp3"), const QUrl& endpointOverride = QUrl());
     Q_INVOKABLE void pausePlayback();
     Q_INVOKABLE void stopPlayback();
+    Q_INVOKABLE void clearCompletedDownloads();
+    Q_INVOKABLE bool cancelDownload(const QString& taskId);
+    Q_INVOKABLE bool pauseDownload(const QString& taskId);
+    Q_INVOKABLE bool resumeDownload(const QString& taskId);
+    Q_INVOKABLE void searchAsync(const QString& serviceId, const QString& query);
+    Q_INVOKABLE bool addSubscription(const QString& serviceId, const QString& channelId, const QString& name);
+    Q_INVOKABLE bool removeSubscription(const QString& serviceId, const QString& channelId);
+    Q_INVOKABLE bool createPlaylist(const QString& name);
+    Q_INVOKABLE bool saveWatchPosition(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds);
+    int playbackPosition() const;
+    Q_INVOKABLE void extractVideoAsync(const QString& serviceId, const QString& mediaId);
+    Q_INVOKABLE void playMediaAsync(const QString& serviceId, const QString& mediaId);
+    Q_INVOKABLE bool downloadUrl(const QString& url, const QString& fileName);
     int pendingDownloadCount() const;
+    QVariantList downloadTasks() const;
+    bool workInProgress() const;
+    QVariantMap extractedVideo() const;
+    QVariantList feedResults() const;
+    QVariantList subscriptions() const;
+    QVariantList playlists() const;
+    QVariantList watchHistory() const;
 
 public slots:
     void setStatus(const QString& status);
@@ -67,6 +98,13 @@ signals:
     void serviceCatalogChanged();
     void recentSearchesChanged();
     void pendingDownloadCountChanged();
+    void workInProgressChanged();
+    void extractedVideoChanged();
+    void feedResultsChanged();
+    void subscriptionsChanged();
+    void playlistsChanged();
+    void watchHistoryChanged();
+    void playbackPositionChanged();
 
 private:
     void initializeServices();
@@ -86,4 +124,8 @@ private:
     MediaCCCService m_mediaCccService;
     YouTubeService m_youTubeService;
     YouTubeMusicService m_youTubeMusicService;
+    std::atomic<bool> m_workInProgress{false};
+    QVariantMap m_extractedVideo;
+    int m_playbackPosition = 0;
+    QVariantList m_feedResults;
 };

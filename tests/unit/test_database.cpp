@@ -19,10 +19,12 @@ private slots:
     void appSettingsAndSearchHistoryIntegration();
     void appServiceCatalogIntegration();
     void appSearchPipelineIntegration();
-    void appSearchFallsBackToFixtureWhenNetworkFails();
+    void appSearchFailsClearlyWhenNetworkFails();
     void appVideoExtractionIntegration();
     void appYouTubeExtractionIntegration();
     void appPlaybackAndDownloadIntegration();
+    void subscriptionAndPlaylistRoundTrip();
+    void watchHistoryRoundTrip();
 };
 
 void DatabaseManagerTest::settingsAndHistoryRoundTrip()
@@ -34,8 +36,10 @@ void DatabaseManagerTest::settingsAndHistoryRoundTrip()
     DatabaseManager db;
     QVERIFY(db.open(dbPath));
 
-    QVERIFY(db.setSetting(QStringLiteral("theme"), QStringLiteral("dark")));
-    QCOMPARE(db.getSetting(QStringLiteral("theme")), QStringLiteral("dark"));
+    QVERIFY(db.setSetting(QStringLiteral("theme"), QStringLiteral("light")));
+    QCOMPARE(db.getSetting(QStringLiteral("theme")), QStringLiteral("light"));
+    QVERIFY(db.setSetting(QStringLiteral("theme"), QStringLiteral("true_black")));
+    QCOMPARE(db.getSetting(QStringLiteral("theme")), QStringLiteral("true_black"));
 
     QVERIFY(db.addSearchHistory(QStringLiteral("cats"), QStringLiteral("soundcloud")));
     QStringList history = db.searchHistory();
@@ -52,8 +56,10 @@ void DatabaseManagerTest::appSettingsAndSearchHistoryIntegration()
 
     UPipeApplication app;
     QVERIFY(app.openDatabase(tempDir.path() + QStringLiteral("/upipe.db")));
-    QVERIFY(app.setSetting(QStringLiteral("theme"), QStringLiteral("dark")));
-    QCOMPARE(app.getSetting(QStringLiteral("theme")).toString(), QStringLiteral("dark"));
+    QVERIFY(app.setSetting(QStringLiteral("theme"), QStringLiteral("light")));
+    QCOMPARE(app.getSetting(QStringLiteral("theme")).toString(), QStringLiteral("light"));
+    QVERIFY(app.setSetting(QStringLiteral("theme"), QStringLiteral("true_black")));
+    QCOMPARE(app.getSetting(QStringLiteral("theme")).toString(), QStringLiteral("true_black"));
 
     QVERIFY(app.saveSearch(QStringLiteral("cats"), QStringLiteral("soundcloud")));
     QVERIFY(app.recentSearches().contains(QStringLiteral("cats")));
@@ -116,12 +122,12 @@ void DatabaseManagerTest::appSearchPipelineIntegration()
     QVERIFY(app.recentSearches().contains(QStringLiteral("cats")));
 }
 
-void DatabaseManagerTest::appSearchFallsBackToFixtureWhenNetworkFails()
+void DatabaseManagerTest::appSearchFailsClearlyWhenNetworkFails()
 {
     UPipeApplication app;
     const QVariantList results = app.search(QStringLiteral("soundcloud"), QStringLiteral("cats"), QUrl(QStringLiteral("https://example.invalid/not-found")));
-    QVERIFY(!results.isEmpty());
-    QCOMPARE(results.first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Example track"));
+    QVERIFY(results.isEmpty());
+    QVERIFY(app.status().startsWith(QStringLiteral("Search failed:")));
 }
 
 void DatabaseManagerTest::appVideoExtractionIntegration()
@@ -145,6 +151,33 @@ void DatabaseManagerTest::appYouTubeExtractionIntegration()
     QVERIFY(!video.value(QStringLiteral("title")).toString().isEmpty());
     QVERIFY(!video.value(QStringLiteral("audioStreams")).toList().isEmpty()
         || !video.value(QStringLiteral("videoStreams")).toList().isEmpty());
+}
+
+void DatabaseManagerTest::subscriptionAndPlaylistRoundTrip()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    DatabaseManager db;
+    QVERIFY(db.open(tempDir.path() + QStringLiteral("/library.db")));
+    QVERIFY(db.addSubscription(QStringLiteral("youtube"), QStringLiteral("channel-1"), QStringLiteral("Example Channel")));
+    QCOMPARE(db.subscriptions().size(), 1);
+    QVERIFY(db.createPlaylist(QStringLiteral("Favorites")));
+    QCOMPARE(db.playlists().size(), 1);
+}
+
+void DatabaseManagerTest::watchHistoryRoundTrip()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    DatabaseManager db;
+    QVERIFY(db.open(tempDir.path() + QStringLiteral("/history.db")));
+    QVERIFY(db.saveWatchHistory(QStringLiteral("youtube"), QStringLiteral("video-1"), QStringLiteral("Example Video"), 42));
+
+    const QVariantList history = db.watchHistory();
+    QCOMPARE(history.size(), 1);
+    QCOMPARE(history.first().toMap().value(QStringLiteral("positionSeconds")).toInt(), 42);
 }
 
 void DatabaseManagerTest::appPlaybackAndDownloadIntegration()

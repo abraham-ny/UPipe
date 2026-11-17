@@ -167,7 +167,12 @@ bool YouTubeService::extractVideo(const QString& videoId, Video& video) const
         QStringLiteral("https://www.youtube.com/watch?v=") + videoId
     });
 
-    if (!process.waitForStarted(5000) || !process.waitForFinished(45000)) {
+    if (!process.waitForStarted(5000)) {
+        return false;
+    }
+    if (!process.waitForFinished(45000)) {
+        process.kill();
+        process.waitForFinished(1000);
         return false;
     }
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
@@ -188,7 +193,13 @@ bool YouTubeService::search(const QString& query, QList<SearchResult>& results) 
         QStringLiteral("ytsearch10:") + query
     });
 
-    if (!process.waitForStarted(5000) || !process.waitForFinished(30000)) {
+    if (!process.waitForStarted(5000)) {
+        results.clear();
+        return false;
+    }
+    if (!process.waitForFinished(30000)) {
+        process.kill();
+        process.waitForFinished(1000);
         results.clear();
         return false;
     }

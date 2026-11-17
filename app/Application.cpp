@@ -6,6 +6,12 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QUrlQuery>
+#include <thread>
+
+UPipeApplication::~UPipeApplication()
+{
+    m_database.close();
+}
 
 UPipeApplication::UPipeApplication(QObject* parent)
     : QObject(parent)
@@ -14,11 +20,16 @@ UPipeApplication::UPipeApplication(QObject* parent)
     , m_status(QStringLiteral("Ready"))
 {
     initializeServices();
+    connect(&m_downloadManager, &DownloadManager::taskChanged, this, [this]() {
+        emit pendingDownloadCountChanged();
+    });
 
     const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     const QString databasePath = appData.isEmpty() ? QStringLiteral("./upipe.db") : appData + QStringLiteral("/upipe.db");
     openDatabase(databasePath);
-    setSetting(QStringLiteral("theme"), QStringLiteral("dark"));
+    if (getSetting(QStringLiteral("theme")).isNull()) {
+        setSetting(QStringLiteral("theme"), QStringLiteral("light"));
+    }
     refreshRecentSearches();
 }
 
@@ -192,24 +203,11 @@ QVariantList UPipeApplication::search(const QString& serviceId, const QString& q
 
     HttpClient client;
     HttpRequestResult response = client.fetch(requestUrl);
-    bool usedFixtureFallback = false;
-
-    if (!response.ok) {
-        const QString fixturePath = QStringLiteral(UPipe_SOURCE_DIR) + QStringLiteral("/tests/fixtures/") + serviceId + QStringLiteral("_search_fixture.json");
-        QFile fixture(fixturePath);
-        if (fixture.exists() && fixture.open(QIODevice::ReadOnly)) {
-            response.body = fixture.readAll();
-            response.ok = true;
-            usedFixtureFallback = true;
-        }
-    }
 
     QList<SearchResult> parsedResults;
     if (!response.ok || !service->parseSearch(response.body, parsedResults)) {
-        if (!usedFixtureFallback) {
-            m_status = QStringLiteral("Search failed: %1").arg(response.errorString.isEmpty() ? QStringLiteral("network error") : response.errorString);
-            emit statusChanged();
-        }
+        m_status = QStringLiteral("Search failed: %1").arg(response.errorString.isEmpty() ? QStringLiteral("network error") : response.errorString);
+        emit statusChanged();
         return {};
     }
 
@@ -408,9 +406,279 @@ void UPipeApplication::stopPlayback()
     emit playbackStateChanged();
 }
 
+bool UPipeApplication::workInProgress() const
+{
+    return m_workInProgress.load();
+}
+
+QVariantMap UPipeApplication::extractedVideo() const
+{
+    return m_extractedVideo;
+}
+
+QVariantList UPipeApplication::feedResults() const
+{
+    return m_feedResults;
+}
+
+QVariantList UPipeApplication::subscriptions() const
+{
+    return m_database.subscriptions();
+}
+
+QVariantList UPipeApplication::playlists() const
+{
+    return m_database.playlists();
+}
+
+bool UPipeApplication::addSubscription(const QString& serviceId, const QString& channelId, const QString& name)
+{
+    const bool saved = m_database.addSubscription(serviceId, channelId, name);
+    if (saved) {
+        emit subscriptionsChanged();
+    }
+    return saved;
+}
+
+bool UPipeApplication::removeSubscription(const QString& serviceId, const QString& channelId)
+{
+    const bool removed = m_database.removeSubscription(serviceId, channelId);
+    if (removed) {
+        emit subscriptionsChanged();
+    }
+    return removed;
+}
+
+QVariantList UPipeApplication::watchHistory() const
+{
+    return m_database.watchHistory();
+}
+
+int UPipeApplication::playbackPosition() const
+{
+    return m_playbackPosition;
+}
+
+bool UPipeApplication::saveWatchPosition(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds)
+{
+    m_playbackPosition = positionSeconds;
+    emit playbackPositionChanged();
+    const bool saved = m_database.saveWatchHistory(serviceId, mediaId, title, positionSeconds);
+    if (saved) {
+        emit watchHistoryChanged();
+    }
+    return saved;
+}
+
+bool UPipeApplication::createPlaylist(const QString& name)
+{
+    const bool created = m_database.createPlaylist(name);
+    if (created) {
+        emit playlistsChanged();
+    }
+    return created;
+}
+
+void UPipeApplication::searchAsync(const QString& serviceId, const QString& query)
+{
+    if (serviceId == QStringLiteral("youtube_music")) {
+        m_feedResults.clear();
+        m_workInProgress = false;
+        m_status = QStringLiteral("YouTube Music live feed is not implemented yet");
+        emit feedResultsChanged();
+        emit workInProgressChanged();
+        emit statusChanged();
+        return;
+    }
+
+    if (query.trimmed().isEmpty() || !supportsSearch(serviceId)) {
+        m_status = QStringLiteral("Search unavailable for ") + serviceId;
+        emit statusChanged();
+        return;
+    }
+
+    m_workInProgress = true;
+    emit workInProgressChanged();
+    m_status = QStringLiteral("Loading ") + serviceId + QStringLiteral(" feed...");
+    emit statusChanged();
+
+    std::thread([this, serviceId, query]() {
+        QVariantList results;
+
+        if (serviceId == QStringLiteral("youtube") || serviceId == QStringLiteral("youtube_music")) {
+            QList<SearchResult> parsedResults;
+            if (m_youTubeService.search(query.trimmed(), parsedResults)) {
+                for (const SearchResult& result : parsedResults) {
+                    QVariantMap map;
+                    map.insert(QStringLiteral("id"), result.id);
+                    map.insert(QStringLiteral("title"), result.title);
+                    map.insert(QStringLiteral("author"), result.author);
+                    map.insert(QStringLiteral("type"), result.type);
+                    map.insert(QStringLiteral("url"), result.url.toString());
+                    map.insert(QStringLiteral("thumbnailUrl"), result.thumbnailUrl.toString());
+                    results.append(map);
+                }
+            }
+        } else {
+            ServiceInterface* service = m_serviceRegistry.service(serviceId);
+            if (service) {
+                QUrl requestUrl;
+                if (serviceId == QStringLiteral("soundcloud")) {
+                    requestUrl = QUrl(QStringLiteral("https://api.soundcloud.com/tracks"));
+                } else if (serviceId == QStringLiteral("peertube")) {
+                    requestUrl = QUrl(QStringLiteral("https://example.invalid/api/v1/search/videos"));
+                } else if (serviceId == QStringLiteral("bandcamp")) {
+                    requestUrl = QUrl(QStringLiteral("https://bandcamp.com/search?q="));
+                } else if (serviceId == QStringLiteral("mediaccc")) {
+                    requestUrl = QUrl(QStringLiteral("https://media.ccc.de/public/search"));
+                }
+
+                if (!requestUrl.isEmpty()) {
+                    QUrlQuery queryBuilder;
+                    queryBuilder.addQueryItem(QStringLiteral("q"), query.trimmed());
+                    if (serviceId == QStringLiteral("soundcloud")) {
+                        queryBuilder.addQueryItem(QStringLiteral("client_id"), QStringLiteral("demo"));
+                    }
+                    requestUrl.setQuery(queryBuilder);
+
+                    HttpClient client;
+                    HttpRequestResult response = client.fetch(requestUrl);
+                    QList<SearchResult> parsedResults;
+                    if (response.ok && service->parseSearch(response.body, parsedResults)) {
+                        for (const SearchResult& result : parsedResults) {
+                            QVariantMap map;
+                            map.insert(QStringLiteral("id"), result.id);
+                            map.insert(QStringLiteral("title"), result.title);
+                            map.insert(QStringLiteral("author"), result.author);
+                            map.insert(QStringLiteral("type"), result.type);
+                            map.insert(QStringLiteral("url"), result.url.toString());
+                            map.insert(QStringLiteral("thumbnailUrl"), result.thumbnailUrl.toString());
+                            results.append(map);
+                        }
+                    }
+                }
+            }
+        }
+
+        QMetaObject::invokeMethod(this, [this, serviceId, query, results]() {
+            m_feedResults = results;
+            m_workInProgress = false;
+            emit feedResultsChanged();
+            emit workInProgressChanged();
+            m_status = results.isEmpty() ? QStringLiteral("No live results for ") + serviceId : QStringLiteral("Loaded ") + QString::number(results.size()) + QStringLiteral(" results");
+            emit statusChanged();
+            if (!results.isEmpty()) {
+                saveSearch(query.trimmed(), serviceId);
+            }
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void UPipeApplication::extractVideoAsync(const QString& serviceId, const QString& mediaId)
+{
+    m_workInProgress = true;
+    emit workInProgressChanged();
+    m_status = QStringLiteral("Extracting media formats...");
+    emit statusChanged();
+
+    std::thread([this, serviceId, mediaId]() {
+        QVariantMap video = extractVideo(serviceId, mediaId);
+        QMetaObject::invokeMethod(this, [this, video]() {
+            m_extractedVideo = video;
+            m_workInProgress = false;
+            emit extractedVideoChanged();
+            emit workInProgressChanged();
+            m_status = video.isEmpty() ? QStringLiteral("Media extraction failed") : QStringLiteral("Formats ready");
+            emit statusChanged();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+void UPipeApplication::playMediaAsync(const QString& serviceId, const QString& mediaId)
+{
+    m_workInProgress = true;
+    emit workInProgressChanged();
+    m_status = QStringLiteral("Loading player...");
+    emit statusChanged();
+
+    std::thread([this, serviceId, mediaId]() {
+        QVariantMap video = extractVideo(serviceId, mediaId);
+        QMetaObject::invokeMethod(this, [this, video, serviceId, mediaId]() {
+            m_extractedVideo = video;
+            m_workInProgress = false;
+            emit extractedVideoChanged();
+            emit workInProgressChanged();
+
+            const QVariantList streams = video.value(QStringLiteral("audioStreams")).toList();
+            if (!streams.isEmpty()) {
+                const QString sourceUrl = streams.first().toMap().value(QStringLiteral("url")).toString();
+                if (!sourceUrl.isEmpty()) {
+                    m_playbackEngine.setSource(sourceUrl);
+                    m_playbackEngine.play();
+                    if (getSetting(QStringLiteral("saveWatchHistory"), QStringLiteral("true")).toString() == QStringLiteral("true")) {
+                        saveWatchPosition(serviceId, mediaId, video.value(QStringLiteral("title")).toString(), 0);
+                    }
+                    emit playbackSourceChanged();
+                    emit playbackStateChanged();
+                }
+            }
+            m_status = streams.isEmpty() ? QStringLiteral("No playable stream found") : QStringLiteral("Player ready");
+            emit statusChanged();
+        }, Qt::QueuedConnection);
+    }).detach();
+}
+
+bool UPipeApplication::downloadUrl(const QString& url, const QString& fileName)
+{
+    if (url.isEmpty() || fileName.isEmpty()) {
+        return false;
+    }
+    m_downloadManager.enqueue(url, fileName);
+    emit pendingDownloadCountChanged();
+    return true;
+}
+
 int UPipeApplication::pendingDownloadCount() const
 {
     return m_downloadManager.taskCount();
+}
+
+QVariantList UPipeApplication::downloadTasks() const
+{
+    return m_downloadManager.taskList();
+}
+
+bool UPipeApplication::cancelDownload(const QString& taskId)
+{
+    const bool changed = m_downloadManager.cancelTask(taskId);
+    if (changed) {
+        emit pendingDownloadCountChanged();
+    }
+    return changed;
+}
+
+bool UPipeApplication::pauseDownload(const QString& taskId)
+{
+    const bool changed = m_downloadManager.pauseTask(taskId);
+    if (changed) {
+        emit pendingDownloadCountChanged();
+    }
+    return changed;
+}
+
+bool UPipeApplication::resumeDownload(const QString& taskId)
+{
+    const bool changed = m_downloadManager.resumeTask(taskId);
+    if (changed) {
+        emit pendingDownloadCountChanged();
+    }
+    return changed;
+}
+
+void UPipeApplication::clearCompletedDownloads()
+{
+    m_downloadManager.clearCompleted();
+    emit pendingDownloadCountChanged();
 }
 
 void UPipeApplication::setStatus(const QString& status)

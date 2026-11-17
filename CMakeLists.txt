@@ -9,6 +9,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt5 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Sql Network Test)
+find_package(Threads REQUIRED)
 
 add_library(upipe_core STATIC
     core/networking/HttpClient.cpp
@@ -33,6 +34,7 @@ target_link_libraries(upipe_core PUBLIC
     Qt5::Core
     Qt5::Network
     Qt5::Sql
+    Threads::Threads
 )
 
 add_executable(UPipe
@@ -60,6 +62,7 @@ target_link_libraries(UPipe PRIVATE
     Qt5::QuickControls2
     Qt5::Sql
     Qt5::Network
+    Threads::Threads
 )
 
 add_executable(upipe_tests
@@ -204,7 +207,7 @@ set_target_properties(UPipe PROPERTIES
     CXX_EXTENSIONS NO
 )
 
-install(TARGETS UPipe RUNTIME DESTINATION bin)
+install(TARGETS UPipe RUNTIME DESTINATION .)
 install(FILES manifest.json upipe.apparmor upipe.desktop
     DESTINATION .
 )

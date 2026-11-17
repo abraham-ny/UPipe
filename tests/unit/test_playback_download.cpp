@@ -40,6 +40,15 @@ void PlaybackDownloadTest::downloadQueueFlows()
     DownloadTask first = manager.nextPendingTask();
     QVERIFY(!first.url.isEmpty());
     QCOMPARE(first.fileName, QStringLiteral("audio.mp3"));
+
+    QCOMPARE(manager.taskCount(), 1);
+    const QVariantList tasks = manager.taskList();
+    QCOMPARE(tasks.size(), 1);
+    const QString remainingId = tasks.first().toMap().value(QStringLiteral("id")).toString();
+    QVERIFY(manager.pauseTask(remainingId));
+    QVERIFY(manager.resumeTask(remainingId));
+    QVERIFY(manager.cancelTask(remainingId));
+    QCOMPARE(manager.taskCount(), 0);
 }
 
 QTEST_MAIN(PlaybackDownloadTest)
