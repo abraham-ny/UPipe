@@ -1,0 +1,13 @@
+{
+  "collection": [
+    {
+      "id": 1234,
+      "title": "Example track",
+      "permalink_url": "https://soundcloud.com/testartist/example-track",
+      "artwork_url": "https://example.com/artwork.jpg",
+      "user": {
+        "username": "Test Artist"
+      }
+    }
+  ]
+}

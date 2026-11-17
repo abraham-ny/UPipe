@@ -1,0 +1,47 @@
+# Build outputs
+/build/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+*.ninja_deps
+*.ninja_log
+
+# Compiled artifacts
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+UPipe
+
+# Clickable/package outputs
+/build/install/
+*.click
+*.part
+
+# Qt and IDE generated files
+*.moc
+moc_*.cpp
+mocs_compilation.cpp
+qrc_*.cpp
+*.qm
+*.pro.user
+*.qmake.stash
+.vscode/
+
+# Runtime data and local databases
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Logs and temporary files
+*.log
+*.tmp
+*.swp
+*~
+.DS_Store

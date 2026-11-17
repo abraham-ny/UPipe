@@ -1,0 +1,8 @@
+{
+  "id": "abc123",
+  "title": "Example video",
+  "author": "Example channel",
+  "type": "video",
+  "url": "https://example.com/watch?v=abc123",
+  "thumbnailUrl": "https://example.com/thumb.jpg"
+}

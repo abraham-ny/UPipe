@@ -1,0 +1,87 @@
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTest>
+
+#include "core/extraction/ServiceRegistry.h"
+#include "models/MediaModels.h"
+#include "services/soundcloud/SoundCloudService.h"
+
+class StubService : public ServiceInterface
+{
+public:
+    QString serviceName() const override { return QStringLiteral("Stub"); }
+    QString serviceId() const override { return QStringLiteral("stub"); }
+    bool supportsSearch() const override { return true; }
+    bool supportsVideoDetails() const override { return true; }
+    bool supportsStreamExtraction() const override { return true; }
+    bool canHandleUrl(const QString& url) const override
+    {
+        return url.contains(QStringLiteral("example.com"));
+    }
+    bool parseSearch(const QByteArray& payload, QList<SearchResult>& results) const override
+    {
+        Q_UNUSED(payload);
+        results.clear();
+        return true;
+    }
+};
+
+class UpipeCoreTests : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void registerAndLookup();
+    void fixtureJsonLoads();
+    void parseTrackFixture();
+};
+
+void UpipeCoreTests::registerAndLookup()
+{
+    ServiceRegistry registry;
+    StubService service;
+
+    registry.registerService(&service);
+    QVERIFY(registry.contains("stub"));
+    QVERIFY(registry.service("stub") != nullptr);
+    QCOMPARE(registry.serviceIds().size(), 1);
+}
+
+void UpipeCoreTests::fixtureJsonLoads()
+{
+    const QString fixturePath = QStringLiteral(UPipe_SOURCE_DIR) + QStringLiteral("/tests/fixtures/search_result_fixture.json");
+    QFile fixture(fixturePath);
+    QVERIFY(fixture.exists());
+    QVERIFY(fixture.open(QIODevice::ReadOnly));
+
+    const QByteArray data = fixture.readAll();
+    const QJsonDocument document = QJsonDocument::fromJson(data);
+    QVERIFY(document.isObject());
+
+    const QJsonObject object = document.object();
+    QCOMPARE(object["title"].toString(), QStringLiteral("Example video"));
+    QCOMPARE(object["type"].toString(), QStringLiteral("video"));
+}
+
+void UpipeCoreTests::parseTrackFixture()
+{
+    const QString fixturePath = QStringLiteral(UPipe_SOURCE_DIR) + QStringLiteral("/tests/fixtures/soundcloud_track_fixture.json");
+    QFile fixture(fixturePath);
+    QVERIFY(fixture.exists());
+    QVERIFY(fixture.open(QIODevice::ReadOnly));
+
+    QByteArray payload = fixture.readAll();
+    SoundCloudService service;
+    Video video;
+
+    QVERIFY(service.parseTrack(payload, video));
+    QCOMPARE(video.title, QStringLiteral("Example track"));
+    QCOMPARE(video.author, QStringLiteral("Test Artist"));
+    QVERIFY(!video.audioStreams.isEmpty());
+    QCOMPARE(video.audioStreams.first().url, QStringLiteral("https://api.soundcloud.com/tracks/1234/stream?client_id=demo"));
+    QCOMPARE(video.durationSeconds, 210);
+}
+
+QTEST_MAIN(UpipeCoreTests)
+#include "test_soundcloud_service.moc"

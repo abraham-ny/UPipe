@@ -1,0 +1,15 @@
+{
+  "title": "Example album",
+  "artist": "Example artist",
+  "track_count": 2,
+  "art_id": 123,
+  "tracks": [
+    {
+      "title": "Song A",
+      "duration": 180,
+      "file": {
+        "mp3-128": "https://example.com/song-a.mp3"
+      }
+    }
+  ]
+}

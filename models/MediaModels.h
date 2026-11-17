@@ -1,0 +1,95 @@
+#pragma once
+
+#include <QList>
+#include <QUrl>
+#include <QString>
+
+struct StreamFormat
+{
+    QString id;
+    QString codec;
+    QString mimeType;
+    QString url;
+    int bitrate = 0;
+    int width = 0;
+    int height = 0;
+    bool adaptive = false;
+};
+
+struct AudioStream
+{
+    QString id;
+    QString title;
+    QString mimeType;
+    QString url;
+    int bitrate = 0;
+    int durationSeconds = 0;
+};
+
+struct VideoStream
+{
+    QString id;
+    QString title;
+    QString mimeType;
+    QString url;
+    int width = 0;
+    int height = 0;
+    int bitrate = 0;
+    int fps = 0;
+};
+
+struct Video
+{
+    QString id;
+    QString title;
+    QString author;
+    QString description;
+    QString channelId;
+    QUrl thumbnailUrl;
+    QStringList tags;
+    QList<AudioStream> audioStreams;
+    QList<VideoStream> videoStreams;
+    int durationSeconds = 0;
+};
+
+struct SearchResult
+{
+    QString id;
+    QString title;
+    QString author;
+    QString type;
+    QUrl url;
+    QUrl thumbnailUrl;
+};
+
+struct Channel
+{
+    QString id;
+    QString name;
+    QString description;
+    QUrl avatarUrl;
+    int subscriberCount = 0;
+};
+
+struct Playlist
+{
+    QString id;
+    QString title;
+    QString author;
+    QUrl thumbnailUrl;
+    int itemCount = 0;
+};
+
+struct DownloadTask
+{
+    QString id;
+    QString title;
+    QString url;
+    QString fileName;
+    QString savePath;
+    int progress = 0;
+    bool active = false;
+    bool paused = false;
+    qint64 totalBytes = 0;
+    qint64 downloadedBytes = 0;
+};

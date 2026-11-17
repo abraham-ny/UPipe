@@ -1,0 +1,13 @@
+{
+  "id": "ccc-42",
+  "title": "Chaos Computer Club example talk",
+  "conference": "23c3",
+  "recordings": [
+    {
+      "id": "r1",
+      "url": "https://example.com/media/ccc-talk.mp4",
+      "width": 1280,
+      "height": 720
+    }
+  ]
+}

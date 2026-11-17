@@ -1,0 +1,202 @@
+#include "services/youtube/YouTubeService.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QUrl>
+
+QString YouTubeService::serviceName() const
+{
+    return QStringLiteral("YouTube");
+}
+
+QString YouTubeService::serviceId() const
+{
+    return QStringLiteral("youtube");
+}
+
+bool YouTubeService::supportsSearch() const
+{
+    return true;
+}
+
+bool YouTubeService::supportsVideoDetails() const
+{
+    return true;
+}
+
+bool YouTubeService::supportsStreamExtraction() const
+{
+    return true;
+}
+
+bool YouTubeService::canHandleUrl(const QString& url) const
+{
+    const QString lower = url.toLower();
+    return lower.contains(QStringLiteral("youtube.com"))
+        || lower.contains(QStringLiteral("youtu.be"))
+        || lower.contains(QStringLiteral("youtube-nocookie.com"));
+}
+
+bool YouTubeService::parseSearch(const QByteArray& payload, QList<SearchResult>& results) const
+{
+    results.clear();
+
+    auto appendEntry = [&](const QJsonObject& entry) {
+        const QString id = entry.value(QStringLiteral("id")).toString();
+        const QString title = entry.value(QStringLiteral("title")).toString();
+        if (id.isEmpty() || title.isEmpty()) {
+            return;
+        }
+
+        SearchResult result;
+        result.id = id;
+        result.title = title;
+        result.author = entry.value(QStringLiteral("uploader")).toString();
+        result.type = QStringLiteral("video");
+        const QString entryUrl = entry.value(QStringLiteral("url")).toString();
+        result.url = QUrl(entryUrl.isEmpty()
+            ? QStringLiteral("https://www.youtube.com/watch?v=") + id
+            : entryUrl);
+        result.thumbnailUrl = QUrl(entry.value(QStringLiteral("thumbnail")).toString());
+        results.append(result);
+    };
+
+    const QJsonDocument document = QJsonDocument::fromJson(payload);
+    if (document.isObject()) {
+        const QJsonObject root = document.object();
+        const QJsonArray entries = root.value(QStringLiteral("entries")).toArray();
+        if (!root.value(QStringLiteral("entries")).isUndefined()) {
+            if (entries.isEmpty()) {
+                return false;
+            }
+        }
+        if (!entries.isEmpty()) {
+            for (const QJsonValue& item : entries) {
+                if (item.isObject()) {
+                    appendEntry(item.toObject());
+                }
+            }
+        } else {
+            appendEntry(root);
+        }
+    } else {
+        for (const QByteArray& line : payload.split('\n')) {
+            const QJsonDocument lineDocument = QJsonDocument::fromJson(line);
+            if (lineDocument.isObject()) {
+                appendEntry(lineDocument.object());
+            }
+        }
+    }
+
+    return !results.isEmpty();
+}
+
+bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
+{
+    const QJsonDocument document = QJsonDocument::fromJson(payload);
+    if (!document.isObject()) {
+        return false;
+    }
+
+    const QJsonObject root = document.object();
+    video.id = root.value(QStringLiteral("id")).toString();
+    video.title = root.value(QStringLiteral("title")).toString();
+    video.author = root.value(QStringLiteral("uploader")).toString();
+    video.description = root.value(QStringLiteral("description")).toString();
+    video.channelId = root.value(QStringLiteral("channel_id")).toString();
+    video.thumbnailUrl = QUrl(root.value(QStringLiteral("thumbnail")).toString());
+    video.durationSeconds = root.value(QStringLiteral("duration")).toInt();
+    video.audioStreams.clear();
+    video.videoStreams.clear();
+
+    const QJsonArray formats = root.value(QStringLiteral("formats")).toArray();
+    for (const QJsonValue& item : formats) {
+        if (!item.isObject()) {
+            continue;
+        }
+
+        const QJsonObject format = item.toObject();
+        const QString url = format.value(QStringLiteral("url")).toString();
+        if (url.isEmpty()) {
+            continue;
+        }
+
+        const QString audioCodec = format.value(QStringLiteral("acodec")).toString();
+        const QString videoCodec = format.value(QStringLiteral("vcodec")).toString();
+        if (videoCodec == QStringLiteral("none") && !audioCodec.isEmpty() && audioCodec != QStringLiteral("none")) {
+            AudioStream stream;
+            stream.id = format.value(QStringLiteral("format_id")).toString();
+            stream.title = video.title;
+            stream.mimeType = format.value(QStringLiteral("ext")).toString() == QStringLiteral("m4a")
+                ? QStringLiteral("audio/mp4")
+                : QStringLiteral("audio/webm");
+            stream.url = url;
+            stream.bitrate = format.value(QStringLiteral("abr")).toInt();
+            stream.durationSeconds = video.durationSeconds;
+            video.audioStreams.append(stream);
+        } else if (!videoCodec.isEmpty() && videoCodec != QStringLiteral("none")) {
+            VideoStream stream;
+            stream.id = format.value(QStringLiteral("format_id")).toString();
+            stream.title = video.title;
+            stream.mimeType = format.value(QStringLiteral("ext")).toString() == QStringLiteral("mp4")
+                ? QStringLiteral("video/mp4")
+                : QStringLiteral("video/webm");
+            stream.url = url;
+            stream.width = format.value(QStringLiteral("width")).toInt();
+            stream.height = format.value(QStringLiteral("height")).toInt();
+            stream.fps = format.value(QStringLiteral("fps")).toInt();
+            stream.bitrate = format.value(QStringLiteral("tbr")).toInt();
+            video.videoStreams.append(stream);
+        }
+    }
+
+    return !video.title.isEmpty()
+        && (!video.audioStreams.isEmpty() || !video.videoStreams.isEmpty());
+}
+
+bool YouTubeService::extractVideo(const QString& videoId, Video& video) const
+{
+    QProcess process;
+    process.setProcessChannelMode(QProcess::SeparateChannels);
+    process.start(QStringLiteral("yt-dlp"), {
+        QStringLiteral("--dump-single-json"),
+        QStringLiteral("--skip-download"),
+        QStringLiteral("--no-playlist"),
+        QStringLiteral("https://www.youtube.com/watch?v=") + videoId
+    });
+
+    if (!process.waitForStarted(5000) || !process.waitForFinished(45000)) {
+        return false;
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        return false;
+    }
+
+    return parseVideo(process.readAllStandardOutput(), video);
+}
+
+bool YouTubeService::search(const QString& query, QList<SearchResult>& results) const
+{
+    QProcess process;
+    process.setProcessChannelMode(QProcess::SeparateChannels);
+    process.start(QStringLiteral("yt-dlp"), {
+        QStringLiteral("--dump-single-json"),
+        QStringLiteral("--flat-playlist"),
+        QStringLiteral("--skip-download"),
+        QStringLiteral("ytsearch10:") + query
+    });
+
+    if (!process.waitForStarted(5000) || !process.waitForFinished(30000)) {
+        results.clear();
+        return false;
+    }
+
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        results.clear();
+        return false;
+    }
+
+    return parseSearch(process.readAllStandardOutput(), results);
+}

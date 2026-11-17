@@ -1,0 +1,5 @@
+clickable_minimum_required: "8.6.0"
+builder: "cmake"
+build_dir: "build"
+root_dir: "."
+kill: "UPipe"

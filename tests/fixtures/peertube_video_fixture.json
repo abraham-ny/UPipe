@@ -1,0 +1,24 @@
+{
+  "id": "video-1",
+  "name": "Example PeerTube video",
+  "description": "Example description",
+  "duration": 240,
+  "thumbnailPath": "https://example.com/thumb.jpg",
+  "account": {
+    "displayName": "Example account"
+  },
+  "channel": {
+    "name": "Example channel"
+  },
+  "files": [
+    {
+      "id": "file-1",
+      "label": "720p",
+      "mimeType": "video/mp4",
+      "width": 1280,
+      "height": 720,
+      "fileUrl": "https://example.com/video-720p.mp4",
+      "size": 1234567
+    }
+  ]
+}

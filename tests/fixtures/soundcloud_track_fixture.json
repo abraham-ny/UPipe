@@ -1,0 +1,13 @@
+{
+  "id": 1234,
+  "title": "Example track",
+  "duration": 210000,
+  "stream_url": "https://api.soundcloud.com/tracks/1234/stream",
+  "permalink_url": "https://soundcloud.com/testartist/example-track",
+  "artwork_url": "https://example.com/artwork.jpg",
+  "user": {
+    "id": 99,
+    "username": "Test Artist",
+    "permalink_url": "https://soundcloud.com/testartist"
+  }
+}

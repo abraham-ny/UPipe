@@ -1,0 +1,13 @@
+{
+  "data": [
+    {
+      "id": "result-1",
+      "name": "Search result example",
+      "url": "https://example.com/videos/watch/result-1",
+      "thumbnailPath": "https://example.com/search-thumb.jpg",
+      "account": {
+        "displayName": "Example author"
+      }
+    }
+  ]
+}

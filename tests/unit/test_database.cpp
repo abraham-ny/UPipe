@@ -1,0 +1,162 @@
+#include <QHostAddress>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTest>
+
+#include "app/Application.h"
+#include "core/database/DatabaseManager.h"
+
+class DatabaseManagerTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void settingsAndHistoryRoundTrip();
+    void appSettingsAndSearchHistoryIntegration();
+    void appServiceCatalogIntegration();
+    void appSearchPipelineIntegration();
+    void appSearchFallsBackToFixtureWhenNetworkFails();
+    void appVideoExtractionIntegration();
+    void appYouTubeExtractionIntegration();
+    void appPlaybackAndDownloadIntegration();
+};
+
+void DatabaseManagerTest::settingsAndHistoryRoundTrip()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString dbPath = tempDir.path() + QStringLiteral("/upipe.db");
+    DatabaseManager db;
+    QVERIFY(db.open(dbPath));
+
+    QVERIFY(db.setSetting(QStringLiteral("theme"), QStringLiteral("dark")));
+    QCOMPARE(db.getSetting(QStringLiteral("theme")), QStringLiteral("dark"));
+
+    QVERIFY(db.addSearchHistory(QStringLiteral("cats"), QStringLiteral("soundcloud")));
+    QStringList history = db.searchHistory();
+    QVERIFY(history.contains(QStringLiteral("cats")));
+
+    QVERIFY(db.addSearchHistory(QStringLiteral("cats"), QStringLiteral("soundcloud")));
+    QCOMPARE(db.searchHistory().size(), 1);
+}
+
+void DatabaseManagerTest::appSettingsAndSearchHistoryIntegration()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    UPipeApplication app;
+    QVERIFY(app.openDatabase(tempDir.path() + QStringLiteral("/upipe.db")));
+    QVERIFY(app.setSetting(QStringLiteral("theme"), QStringLiteral("dark")));
+    QCOMPARE(app.getSetting(QStringLiteral("theme")).toString(), QStringLiteral("dark"));
+
+    QVERIFY(app.saveSearch(QStringLiteral("cats"), QStringLiteral("soundcloud")));
+    QVERIFY(app.recentSearches().contains(QStringLiteral("cats")));
+}
+
+void DatabaseManagerTest::appServiceCatalogIntegration()
+{
+    UPipeApplication app;
+
+    const QStringList services = app.availableServices();
+    QVERIFY(services.contains(QStringLiteral("soundcloud")));
+    QVERIFY(services.contains(QStringLiteral("peertube")));
+    QVERIFY(services.contains(QStringLiteral("youtube")));
+    QVERIFY(services.contains(QStringLiteral("youtube_music")));
+    QVERIFY(app.supportsSearch(QStringLiteral("soundcloud")));
+    QVERIFY(app.supportsSearch(QStringLiteral("youtube")));
+    QVERIFY(!app.supportsSearch(QStringLiteral("youtube_music")));
+    QVERIFY(!app.supportsSearch(QStringLiteral("unknown")));
+}
+
+void DatabaseManagerTest::appSearchPipelineIntegration()
+{
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost, 0));
+
+    const QUrl url(QStringLiteral("http://127.0.0.1:%1/tracks").arg(server.serverPort()));
+    QObject::connect(&server, &QTcpServer::newConnection, [&server]() {
+        QTcpSocket* socket = server.nextPendingConnection();
+        if (!socket) {
+            return;
+        }
+
+        QJsonObject user;
+        user.insert(QStringLiteral("username"), QStringLiteral("Test Artist"));
+
+        QJsonObject track;
+        track.insert(QStringLiteral("id"), 1234);
+        track.insert(QStringLiteral("title"), QStringLiteral("Example track"));
+        track.insert(QStringLiteral("permalink_url"), QStringLiteral("https://soundcloud.com/testartist/example-track"));
+        track.insert(QStringLiteral("artwork_url"), QStringLiteral("https://example.com/artwork.jpg"));
+        track.insert(QStringLiteral("user"), user);
+
+        QJsonArray collection;
+        collection.append(track);
+
+        QJsonObject payload;
+        payload.insert(QStringLiteral("collection"), collection);
+
+        const QByteArray response = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " + QByteArray::number(response.size()) + "\r\nConnection: close\r\n\r\n" + response);
+        socket->flush();
+        socket->close();
+        socket->deleteLater();
+    });
+
+    UPipeApplication app;
+    const QVariantList results = app.search(QStringLiteral("soundcloud"), QStringLiteral("cats"), url);
+    QVERIFY(!results.isEmpty());
+    QCOMPARE(results.first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Example track"));
+    QVERIFY(app.recentSearches().contains(QStringLiteral("cats")));
+}
+
+void DatabaseManagerTest::appSearchFallsBackToFixtureWhenNetworkFails()
+{
+    UPipeApplication app;
+    const QVariantList results = app.search(QStringLiteral("soundcloud"), QStringLiteral("cats"), QUrl(QStringLiteral("https://example.invalid/not-found")));
+    QVERIFY(!results.isEmpty());
+    QCOMPARE(results.first().toMap().value(QStringLiteral("title")).toString(), QStringLiteral("Example track"));
+}
+
+void DatabaseManagerTest::appVideoExtractionIntegration()
+{
+    UPipeApplication app;
+    const QVariantMap video = app.extractVideo(QStringLiteral("soundcloud"), QStringLiteral("1234"));
+    QVERIFY(!video.isEmpty());
+    QCOMPARE(video.value(QStringLiteral("title")).toString(), QStringLiteral("Example track"));
+    QVERIFY(!video.value(QStringLiteral("audioStreams")).toList().isEmpty());
+}
+
+void DatabaseManagerTest::appYouTubeExtractionIntegration()
+{
+    UPipeApplication app;
+    const QVariantMap video = app.extractVideo(
+        QStringLiteral("youtube"),
+        QStringLiteral("dQw4w9WgXcQ"));
+
+    QVERIFY(!video.isEmpty());
+    QCOMPARE(video.value(QStringLiteral("id")).toString(), QStringLiteral("dQw4w9WgXcQ"));
+    QVERIFY(!video.value(QStringLiteral("title")).toString().isEmpty());
+    QVERIFY(!video.value(QStringLiteral("audioStreams")).toList().isEmpty()
+        || !video.value(QStringLiteral("videoStreams")).toList().isEmpty());
+}
+
+void DatabaseManagerTest::appPlaybackAndDownloadIntegration()
+{
+    UPipeApplication app;
+    QVERIFY(app.playMedia(QStringLiteral("soundcloud"), QStringLiteral("1234")));
+    QCOMPARE(app.playbackSource(), QStringLiteral("https://api.soundcloud.com/tracks/1234/stream?client_id=demo"));
+    QCOMPARE(app.playbackState(), static_cast<int>(PlaybackState::Playing));
+
+    QVERIFY(app.downloadMedia(QStringLiteral("soundcloud"), QStringLiteral("1234"), QStringLiteral("example-track.mp3")));
+    QCOMPARE(app.pendingDownloadCount(), 1);
+}
+
+QTEST_MAIN(DatabaseManagerTest)
+#include "test_database.moc"

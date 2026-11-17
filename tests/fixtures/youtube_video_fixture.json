@@ -1,0 +1,31 @@
+{
+  "id": "dQw4w9WgXcQ",
+  "title": "Example Video",
+  "uploader": "Example Artist",
+  "channel_id": "UCExample",
+  "description": "Fixture description",
+  "thumbnail": "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg",
+  "duration": 213,
+  "formats": [
+    {
+      "format_id": "251",
+      "acodec": "opus",
+      "vcodec": "none",
+      "ext": "webm",
+      "url": "https://example.invalid/audio.webm",
+      "abr": 160,
+      "tbr": 160
+    },
+    {
+      "format_id": "137",
+      "acodec": "none",
+      "vcodec": "avc1",
+      "ext": "mp4",
+      "url": "https://example.invalid/video.mp4",
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "tbr": 5000
+    }
+  ]
+}
