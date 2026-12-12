@@ -5,7 +5,7 @@
   "framework": "ubuntu-sdk-20.04",
   "maintainer": "Abraham <abraham-ny@users.noreply.github.com>",
   "title": "UPipe",
-  "version": "0.1.17",
+  "version": "0.1.18",
   "hooks": {
     "upipe": {
       "apparmor": "upipe.apparmor",

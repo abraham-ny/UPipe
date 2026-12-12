@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QFile>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QNetworkAccessManager>
@@ -51,4 +52,9 @@ private:
     QHash<QString, QFile*> m_files;
     // Bytes of the current chunk already written, per task.
     QHash<QString, qint64> m_chunkBytes;
+    // Progress is reported at most every 250 ms: one signal per network read
+    // (hundreds a second) kept the GUI thread busy rebuilding the download
+    // list and made the app freeze during downloads.
+    QElapsedTimer m_lastProgressSignal;
+    void emitProgress();
 };

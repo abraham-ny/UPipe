@@ -1009,37 +1009,45 @@ ApplicationWindow {
                             Layout.preferredHeight: Math.min(contentHeight, root.height * 0.35)
                             visible: runningDownloads.length > 0
                             clip: true
-                            model: runningDownloads
+                            // A count as model keeps the delegates (and their buttons)
+                            // alive while progress updates; an array model recreated
+                            // them on every update and taps on Cancel got lost.
+                            model: runningDownloads.length
                             delegate: ItemDelegate {
+                                readonly property var task: runningDownloads[index] || ({})
                                 width: ListView.view.width
                                 height: 92
                                 contentItem: ColumnLayout {
                                     spacing: 6
-                                    Text { Layout.fillWidth: true; text: modelData.title; color: primaryText; font.bold: true; elide: Text.ElideRight }
+                                    Text { Layout.fillWidth: true; text: task.title; color: primaryText; font.bold: true; elide: Text.ElideRight }
                                     ProgressBar {
                                         Layout.fillWidth: true
-                                        value: (modelData.progress || 0) / 100
-                                        indeterminate: modelData.state === "downloading" && (modelData.totalBytes || 0) <= 0
+                                        value: (task.progress || 0) / 100
+                                        indeterminate: task.state === "downloading" && (task.totalBytes || 0) <= 0
                                     }
                                     RowLayout {
                                         Layout.fillWidth: true
                                         Text {
                                             Layout.fillWidth: true
-                                            text: downloadStateText(modelData)
-                                            color: modelData.state === "failed" ? "#dc2626" : secondaryText
+                                            text: downloadStateText(task)
+                                            color: task.state === "failed" ? "#dc2626" : secondaryText
                                             font.pixelSize: 12
                                             elide: Text.ElideRight
                                         }
                                         Button {
-                                            text: modelData.state === "downloading" ? "Pause"
-                                                : (modelData.state === "failed" ? "Retry" : "Resume")
-                                            onClicked: modelData.state === "downloading"
-                                                ? upipeApp.pauseDownload(modelData.id)
-                                                : upipeApp.resumeDownload(modelData.id)
+                                            text: task.state === "downloading" ? "Pause"
+                                                : (task.state === "failed" ? "Retry" : "Resume")
+                                            onClicked: task.state === "downloading"
+                                                ? upipeApp.pauseDownload(task.id)
+                                                : upipeApp.resumeDownload(task.id)
                                         }
                                         Button {
                                             text: "Cancel"
-                                            onClicked: upipeApp.cancelDownload(modelData.id)
+                                            onClicked: {
+                                                const title = task.title
+                                                if (upipeApp.cancelDownload(task.id))
+                                                    showToast("\u2715 Download cancelled: " + title)
+                                            }
                                         }
                                     }
                                 }

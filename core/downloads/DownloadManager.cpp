@@ -73,6 +73,15 @@ void DownloadManager::enqueue(const QString& url,
     emit taskChanged();
 }
 
+void DownloadManager::emitProgress()
+{
+    if (m_lastProgressSignal.isValid() && m_lastProgressSignal.elapsed() < 250) {
+        return;
+    }
+    m_lastProgressSignal.restart();
+    emit taskChanged();
+}
+
 DownloadTask* DownloadManager::findTask(const QString& taskId)
 {
     for (DownloadTask& task : m_tasks) {
@@ -118,7 +127,7 @@ void DownloadManager::requestNextChunk(const QString& taskId)
         if (current->totalBytes > 0) {
             current->progress = static_cast<int>((done * 100) / current->totalBytes);
         }
-        emit taskChanged();
+        emitProgress();
     });
     connect(reply, &QNetworkReply::metaDataChanged, this, [this, taskId, reply]() {
         DownloadTask* current = findTask(taskId);
@@ -274,7 +283,7 @@ QVariantList DownloadManager::taskList() const
         item.insert(QStringLiteral("savePath"), task.savePath);
         item.insert(QStringLiteral("state"), stateOf(task));
         item.insert(QStringLiteral("error"), task.error);
-        item.insert(QStringLiteral("downloadedBytes"), task.downloadedBytes);
+        item.insert(QStringLiteral("downloadedBytes"), task.downloadedBytes + m_chunkBytes.value(task.id));
         item.insert(QStringLiteral("totalBytes"), task.totalBytes);
         tasks.append(item);
     }
