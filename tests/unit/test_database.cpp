@@ -6,6 +6,8 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
+#include <QtSql/QSqlDatabase>
+#include <QtSql/QSqlQuery>
 
 #include "app/Application.h"
 #include "core/database/DatabaseManager.h"
@@ -27,6 +29,7 @@ private slots:
     void subscriptionAndPlaylistRoundTrip();
     void watchHistoryRoundTrip();
     void playlistItemsAddMoveRemove();
+    void historyDetailsRemoveAndClear();
 };
 
 void DatabaseManagerTest::settingsAndHistoryRoundTrip()
@@ -246,6 +249,58 @@ void DatabaseManagerTest::playlistItemsAddMoveRemove()
     QVERIFY(db.deletePlaylist(playlistId));
     QVERIFY(db.playlists().isEmpty());
     QVERIFY(db.playlistItems(playlistId).isEmpty());
+}
+
+void DatabaseManagerTest::historyDetailsRemoveAndClear()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    const QString path = tempDir.path() + QStringLiteral("/old.db");
+
+    // A database from before 0.1.21, without the detail columns.
+    {
+        QSqlDatabase old = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("old"));
+        old.setDatabaseName(path);
+        QVERIFY(old.open());
+        QSqlQuery query(old);
+        QVERIFY(query.exec(QStringLiteral("CREATE TABLE watch_history (id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, media_id TEXT NOT NULL, title TEXT NOT NULL, position_seconds INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, UNIQUE(service_id, media_id))")));
+        QVERIFY(query.exec(QStringLiteral("INSERT INTO watch_history(service_id, media_id, title, position_seconds, updated_at) VALUES('youtube', 'old', 'Old entry', 42, 1)")));
+        old.close();
+    }
+    QSqlDatabase::removeDatabase(QStringLiteral("old"));
+
+    DatabaseManager db;
+    QVERIFY(db.open(path));
+    QCOMPARE(db.watchHistory().size(), 1);
+    QCOMPARE(db.watchHistory().first().toMap().value(QStringLiteral("positionSeconds")).toInt(), 42);
+
+    QVERIFY(db.saveWatchHistory(QStringLiteral("soundcloud"), QStringLiteral("track"), QStringLiteral("Track"), 0));
+    QVERIFY(db.saveWatchDetails(QStringLiteral("soundcloud"), QStringLiteral("track"),
+                                QStringLiteral("https://soundcloud.com/a/track"), QStringLiteral("Artist"),
+                                QStringLiteral("https://example.org/t.jpg"), 185));
+    QVERIFY(db.saveWatchHistory(QStringLiteral("soundcloud"), QStringLiteral("track"), QStringLiteral("Track"), 30));
+    QVariantMap track;
+    for (const QVariant& entry : db.watchHistory()) {
+        if (entry.toMap().value(QStringLiteral("mediaId")) == QStringLiteral("track")) {
+            track = entry.toMap();
+        }
+    }
+    QCOMPARE(track.value(QStringLiteral("url")).toString(), QStringLiteral("https://soundcloud.com/a/track"));
+    QCOMPARE(track.value(QStringLiteral("author")).toString(), QStringLiteral("Artist"));
+    QCOMPARE(track.value(QStringLiteral("durationSeconds")).toInt(), 185);
+    QCOMPARE(track.value(QStringLiteral("positionSeconds")).toInt(), 30); // position updates keep the details
+
+    QVERIFY(db.removeWatchHistory(QStringLiteral("youtube"), QStringLiteral("old")));
+    QCOMPARE(db.watchHistory().size(), 1);
+    QVERIFY(db.clearWatchHistory());
+    QVERIFY(db.watchHistory().isEmpty());
+
+    QVERIFY(db.addSearchHistory(QStringLiteral("cats"), QStringLiteral("youtube")));
+    QVERIFY(db.addSearchHistory(QStringLiteral("dogs"), QStringLiteral("youtube")));
+    QVERIFY(db.removeSearchHistory(QStringLiteral("cats")));
+    QCOMPARE(db.searchHistory(), QStringList{QStringLiteral("dogs")});
+    QVERIFY(db.clearSearchHistory());
+    QVERIFY(db.searchHistory().isEmpty());
 }
 
 void DatabaseManagerTest::watchHistoryRoundTrip()

@@ -28,6 +28,7 @@ ApplicationWindow {
     property var searchSuggestions: []
     property var downloadFormats: []
     property string selectedWatchMediaId: ""
+    property string watchServiceId: ""
     property int selectedFormatIndex: 0
     property string selectedService: "youtube"
     property int activeView: 0
@@ -69,6 +70,7 @@ ApplicationWindow {
         if (!keepQueue)
             clearQueue()
         selectedWatchMediaId = selectedResult.id
+        watchServiceId = mediaService(selectedResult)
         loadedMediaId = selectedResult.id
         loadedTitle = selectedResult.title || ""
         activeView = 6
@@ -131,6 +133,42 @@ ApplicationWindow {
             return
         playlistPickerDialog.media = Object.assign({}, selectedResult, { serviceId: mediaService(selectedResult) })
         playlistPickerDialog.open()
+    }
+
+    // Watch history: "YouTube · 3:12 of 10:04 · 2 days ago".
+    function historyDetails(entry) {
+        const parts = []
+        if (entry.author)
+            parts.push(entry.author)
+        else if (entry.serviceId)
+            parts.push(entry.serviceId)
+        if (entry.durationSeconds > 0)
+            parts.push(entry.positionSeconds > 0
+                ? formatPlaybackTime(entry.positionSeconds * 1000) + " of " + formatPlaybackTime(entry.durationSeconds * 1000)
+                : formatPlaybackTime(entry.durationSeconds * 1000))
+        else if (entry.positionSeconds > 0)
+            parts.push("watched to " + formatPlaybackTime(entry.positionSeconds * 1000))
+        if (entry.updatedAt > 0) {
+            const days = Math.floor((Date.now() / 1000 - entry.updatedAt) / 86400)
+            parts.push(days <= 0 ? "today" : (days === 1 ? "yesterday" : days + " days ago"))
+        }
+        return parts.join("  \u00b7  ")
+    }
+
+    function playFromHistory(entry) {
+        if (!entry || !entry.mediaId)
+            return
+        if (playerBusy && entry.mediaId === loadedMediaId) {
+            activeView = 6
+            return
+        }
+        selectedResult = {
+            id: entry.mediaId, title: entry.title, author: entry.author || "",
+            url: entry.url || "", thumbnailUrl: entry.thumbnailUrl || "",
+            durationSeconds: entry.durationSeconds || 0, serviceId: entry.serviceId,
+            type: "video"
+        }
+        playSelected()
     }
 
     // Playlists page: the playlist that is open (-1: the list of playlists).
@@ -1522,32 +1560,141 @@ ApplicationWindow {
                             font.bold: true
                             font.pixelSize: 18
                         }
-                        Text { text: "Watch history"; color: primaryText; font.bold: true }
-                        ListView {
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Math.min(180, upipeApp.watchHistory.length * 52)
-                            clip: true
-                            model: upipeApp.watchHistory
-                            delegate: ItemDelegate {
-                                width: ListView.view.width
-                                contentItem: ColumnLayout {
-                                    Text { text: modelData.title; color: primaryText; font.bold: true; elide: Text.ElideRight }
-                                    Text { text: modelData.serviceId + " - " + modelData.positionSeconds + " sec"; color: secondaryText }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Watch history (" + upipeApp.watchHistory.length + ")"
+                                color: primaryText
+                                font.bold: true
+                                font.pixelSize: 15
+                            }
+                            Button {
+                                text: "Clear all"
+                                enabled: upipeApp.watchHistory.length > 0
+                                onClicked: {
+                                    clearHistoryDialog.which = "watch"
+                                    clearHistoryDialog.open()
                                 }
                             }
                         }
-                        Text { text: "Search history"; color: primaryText; font.bold: true }
+                        Text {
+                            Layout.fillWidth: true
+                            visible: upipeApp.watchHistory.length === 0
+                            text: "Videos you play appear here. Tap one to play it again."
+                            color: secondaryText
+                            wrapMode: Text.Wrap
+                        }
 
                         ListView {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
+                            Layout.preferredHeight: 3
+                            visible: upipeApp.watchHistory.length > 0
                             clip: true
-                            model: upipeApp.recentSearches
-                            delegate: ItemDelegate {
+                            spacing: 6
+                            model: upipeApp.watchHistory.length
+                            delegate: Rectangle {
+                                readonly property var entry: upipeApp.watchHistory[index] || ({})
+                                readonly property bool isLoaded: playerBusy && entry.mediaId === loadedMediaId
                                 width: ListView.view.width
-                                text: modelData
+                                height: 68
+                                radius: 10
+                                color: surfaceBackground
+                                border.width: isLoaded ? 3 : 1
+                                border.color: isLoaded ? serviceAccent : (isDarkTheme ? "#334155" : "#d7dfdb")
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 6
+                                    spacing: 6
+                                    Item {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        ColumnLayout {
+                                            anchors.fill: parent
+                                            anchors.topMargin: 8
+                                            anchors.bottomMargin: 8
+                                            spacing: 2
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: (isLoaded ? "\u25b6 " : "") + (entry.title || entry.mediaId || "")
+                                                color: primaryText
+                                                font.bold: true
+                                                font.pixelSize: 14
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: historyDetails(entry)
+                                                color: secondaryText
+                                                font.pixelSize: 12
+                                                elide: Text.ElideRight
+                                            }
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: playFromHistory(entry)
+                                        }
+                                    }
+                                    Button {
+                                        implicitWidth: 44
+                                        text: "\u25b6"
+                                        onClicked: playFromHistory(entry)
+                                    }
+                                    Button {
+                                        implicitWidth: 44
+                                        text: "\u2715"
+                                        onClicked: upipeApp.removeWatchHistoryItem(entry.serviceId, entry.mediaId)
+                                    }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Search history (" + upipeApp.recentSearches.length + ")"
+                                color: primaryText
+                                font.bold: true
+                                font.pixelSize: 15
+                            }
+                            Button {
+                                text: "Clear all"
+                                enabled: upipeApp.recentSearches.length > 0
                                 onClicked: {
-                                    searchInput.text = modelData
+                                    clearHistoryDialog.which = "search"
+                                    clearHistoryDialog.open()
+                                }
+                            }
+                        }
+
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            Layout.preferredHeight: 2
+                            clip: true
+                            model: upipeApp.recentSearches.length
+                            delegate: ItemDelegate {
+                                readonly property string searchText: upipeApp.recentSearches[index] || ""
+                                width: ListView.view.width
+                                contentItem: RowLayout {
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "\u2315  " + searchText
+                                        color: primaryText
+                                        elide: Text.ElideRight
+                                    }
+                                    Button {
+                                        implicitWidth: 44
+                                        text: "\u2715"
+                                        onClicked: upipeApp.removeRecentSearch(searchText)
+                                    }
+                                }
+                                onClicked: {
+                                    searchInput.text = searchText
                                     activeView = 0
                                     runSearch()
                                 }
@@ -2267,12 +2414,15 @@ ApplicationWindow {
     }
 
     Timer {
-        interval: 1000
+        // Save where the media is, every 5 s while it plays (also from
+        // other pages), for the watch history.
+        interval: 5000
         repeat: true
-        running: activeView === 6 && mediaPlayer.playbackState === MediaPlayer.PlayingState
+        running: mediaPlayer.playbackState === MediaPlayer.PlayingState
         onTriggered: {
-            if (selectedResult && selectedWatchMediaId.length > 0) {
-                upipeApp.saveWatchPosition(selectedService, selectedWatchMediaId, selectedResult.title, upipeApp.playbackPosition + 1)
+            if (selectedWatchMediaId.length > 0 && selectedWatchMediaId === loadedMediaId) {
+                upipeApp.saveWatchPosition(watchServiceId, selectedWatchMediaId, loadedTitle,
+                                           Math.floor(lastPosition / 1000))
             }
         }
     }
@@ -2432,6 +2582,34 @@ ApplicationWindow {
                     enabled: newPlaylistField.text.trim().length > 0
                     onClicked: playlistPickerDialog.addTo(-1, newPlaylistField.text.trim())
                 }
+            }
+        }
+    }
+
+    Dialog {
+        id: clearHistoryDialog
+        property string which: "watch"
+        anchors.centerIn: parent
+        width: Math.min(root.width - 24, 520)
+        modal: true
+        title: which === "watch" ? "Clear watch history?" : "Clear search history?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        background: Rectangle { radius: 12; color: isTrueBlack ? "#000000" : surfaceBackground; border.color: isDarkTheme ? "#334155" : "#d7dfdb" }
+        Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: primaryText
+            text: clearHistoryDialog.which === "watch"
+                ? "All " + upipeApp.watchHistory.length + " entries are removed. Playlists and downloaded files are kept."
+                : "All " + upipeApp.recentSearches.length + " searches are removed."
+        }
+        onAccepted: {
+            if (which === "watch") {
+                upipeApp.clearWatchHistory()
+                showToast("Watch history cleared")
+            } else {
+                upipeApp.clearSearchHistory()
+                showToast("Search history cleared")
             }
         }
     }

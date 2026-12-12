@@ -90,6 +90,10 @@ public:
     Q_INVOKABLE QVariantList playlistItems(int playlistId) const;
     Q_INVOKABLE bool removePlaylistItem(int playlistId, int itemId);
     Q_INVOKABLE bool movePlaylistItem(int playlistId, int itemId, int delta);
+    Q_INVOKABLE bool removeWatchHistoryItem(const QString& serviceId, const QString& mediaId);
+    Q_INVOKABLE bool clearWatchHistory();
+    Q_INVOKABLE bool removeRecentSearch(const QString& query);
+    Q_INVOKABLE bool clearSearchHistory();
     Q_INVOKABLE bool saveWatchPosition(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds);
     int playbackPosition() const;
     Q_INVOKABLE void extractVideoAsync(const QString& serviceId, const QString& mediaId, const QString& mediaUrl = QString());

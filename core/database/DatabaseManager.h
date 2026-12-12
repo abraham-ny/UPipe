@@ -20,6 +20,8 @@ public:
 
     bool addSearchHistory(const QString& query, const QString& serviceId);
     QStringList searchHistory() const;
+    bool removeSearchHistory(const QString& query);
+    bool clearSearchHistory();
 
     bool addSubscription(const QString& serviceId, const QString& channelId, const QString& name);
     QVariantList subscriptions() const;
@@ -41,7 +43,12 @@ public:
     bool movePlaylistItem(int itemId, int delta);
 
     bool saveWatchHistory(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds);
+    // Details needed to play an entry again from the history.
+    bool saveWatchDetails(const QString& serviceId, const QString& mediaId, const QString& url,
+                          const QString& author, const QString& thumbnailUrl, int durationSeconds);
     QVariantList watchHistory() const;
+    bool removeWatchHistory(const QString& serviceId, const QString& mediaId);
+    bool clearWatchHistory();
 
 private:
     bool ensureSchema() const;

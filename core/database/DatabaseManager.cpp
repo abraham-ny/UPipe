@@ -5,6 +5,8 @@
 #include <QtSql/QSqlError>
 #include <QtSql/QSqlQuery>
 #include <QDateTime>
+#include <QList>
+#include <QPair>
 #include <QVariant>
 #include <QUuid>
 
@@ -396,6 +398,26 @@ bool DatabaseManager::saveWatchHistory(const QString& serviceId, const QString& 
     return query.exec();
 }
 
+bool DatabaseManager::saveWatchDetails(const QString& serviceId, const QString& mediaId, const QString& url,
+                                       const QString& author, const QString& thumbnailUrl, int durationSeconds)
+{
+    if (!isOpen() || serviceId.isEmpty() || mediaId.isEmpty()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+        "UPDATE watch_history SET url = COALESCE(NULLIF(:url, ''), url), author = :author, "
+        "thumbnail_url = :thumbnail, duration_seconds = :duration "
+        "WHERE service_id = :service_id AND media_id = :media_id"));
+    query.bindValue(QStringLiteral(":url"), url);
+    query.bindValue(QStringLiteral(":author"), author);
+    query.bindValue(QStringLiteral(":thumbnail"), thumbnailUrl);
+    query.bindValue(QStringLiteral(":duration"), durationSeconds);
+    query.bindValue(QStringLiteral(":service_id"), serviceId);
+    query.bindValue(QStringLiteral(":media_id"), mediaId);
+    return query.exec();
+}
+
 QVariantList DatabaseManager::watchHistory() const
 {
     QVariantList items;
@@ -403,7 +425,9 @@ QVariantList DatabaseManager::watchHistory() const
         return items;
     }
     QSqlQuery query(m_database);
-    if (!query.exec(QStringLiteral("SELECT service_id, media_id, title, position_seconds FROM watch_history ORDER BY updated_at DESC"))) {
+    if (!query.exec(QStringLiteral(
+            "SELECT service_id, media_id, title, position_seconds, url, author, thumbnail_url, duration_seconds, updated_at "
+            "FROM watch_history ORDER BY updated_at DESC"))) {
         return items;
     }
     while (query.next()) {
@@ -412,9 +436,55 @@ QVariantList DatabaseManager::watchHistory() const
         item.insert(QStringLiteral("mediaId"), query.value(1).toString());
         item.insert(QStringLiteral("title"), query.value(2).toString());
         item.insert(QStringLiteral("positionSeconds"), query.value(3).toInt());
+        item.insert(QStringLiteral("url"), query.value(4).toString());
+        item.insert(QStringLiteral("author"), query.value(5).toString());
+        item.insert(QStringLiteral("thumbnailUrl"), query.value(6).toString());
+        item.insert(QStringLiteral("durationSeconds"), query.value(7).toInt());
+        item.insert(QStringLiteral("updatedAt"), query.value(8).toLongLong());
         items.append(item);
     }
     return items;
+}
+
+bool DatabaseManager::removeWatchHistory(const QString& serviceId, const QString& mediaId)
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("DELETE FROM watch_history WHERE service_id = :service_id AND media_id = :media_id"));
+    query.bindValue(QStringLiteral(":service_id"), serviceId);
+    query.bindValue(QStringLiteral(":media_id"), mediaId);
+    return query.exec() && query.numRowsAffected() > 0;
+}
+
+bool DatabaseManager::clearWatchHistory()
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    return query.exec(QStringLiteral("DELETE FROM watch_history"));
+}
+
+bool DatabaseManager::removeSearchHistory(const QString& searchQuery)
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("DELETE FROM search_history WHERE query = :query"));
+    query.bindValue(QStringLiteral(":query"), searchQuery);
+    return query.exec() && query.numRowsAffected() > 0;
+}
+
+bool DatabaseManager::clearSearchHistory()
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    return query.exec(QStringLiteral("DELETE FROM search_history"));
 }
 
 bool DatabaseManager::ensureSchema() const
@@ -454,5 +524,29 @@ bool DatabaseManager::ensureSchema() const
     }
 
     const bool watchHistoryOk = query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS watch_history (id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, media_id TEXT NOT NULL, title TEXT NOT NULL, position_seconds INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, UNIQUE(service_id, media_id))"));
-    return watchHistoryOk;
+    if (!watchHistoryOk) {
+        return false;
+    }
+
+    // Columns added in 0.1.21 so entries can be played again from the
+    // history. Older databases get them here.
+    QStringList existingColumns;
+    if (query.exec(QStringLiteral("PRAGMA table_info(watch_history)"))) {
+        while (query.next()) {
+            existingColumns.append(query.value(1).toString());
+        }
+    }
+    const QList<QPair<QString, QString>> addedColumns = {
+        {QStringLiteral("url"), QStringLiteral("TEXT")},
+        {QStringLiteral("author"), QStringLiteral("TEXT")},
+        {QStringLiteral("thumbnail_url"), QStringLiteral("TEXT")},
+        {QStringLiteral("duration_seconds"), QStringLiteral("INTEGER NOT NULL DEFAULT 0")},
+    };
+    for (const auto& column : addedColumns) {
+        if (!existingColumns.contains(column.first)
+            && !query.exec(QStringLiteral("ALTER TABLE watch_history ADD COLUMN %1 %2").arg(column.first, column.second))) {
+            return false;
+        }
+    }
+    return true;
 }

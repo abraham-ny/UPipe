@@ -55,7 +55,7 @@ UPipeApplication::~UPipeApplication()
 UPipeApplication::UPipeApplication(QObject* parent)
     : QObject(parent)
     , m_appName(QStringLiteral("UPipe"))
-    , m_version(QStringLiteral("0.1.20"))
+    , m_version(QStringLiteral("0.1.21"))
     , m_status(QStringLiteral("Ready"))
 {
     initializeServices();
@@ -565,6 +565,36 @@ int UPipeApplication::playbackPosition() const
     return m_playbackPosition;
 }
 
+bool UPipeApplication::removeWatchHistoryItem(const QString& serviceId, const QString& mediaId)
+{
+    const bool removed = m_database.removeWatchHistory(serviceId, mediaId);
+    if (removed) {
+        emit watchHistoryChanged();
+    }
+    return removed;
+}
+
+bool UPipeApplication::clearWatchHistory()
+{
+    const bool cleared = m_database.clearWatchHistory();
+    emit watchHistoryChanged();
+    return cleared;
+}
+
+bool UPipeApplication::removeRecentSearch(const QString& query)
+{
+    const bool removed = m_database.removeSearchHistory(query);
+    refreshRecentSearches();
+    return removed;
+}
+
+bool UPipeApplication::clearSearchHistory()
+{
+    const bool cleared = m_database.clearSearchHistory();
+    refreshRecentSearches();
+    return cleared;
+}
+
 bool UPipeApplication::saveWatchPosition(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds)
 {
     m_playbackPosition = positionSeconds;
@@ -799,9 +829,9 @@ void UPipeApplication::playMediaAsync(const QString& serviceId, const QString& m
     const QString extractionTarget = mediaUrl.isEmpty() ? mediaId : mediaUrl;
     const int request = ++m_playRequestId;
     ++m_extractRequestId; // this extraction also provides the download formats
-    std::thread([this, serviceId, mediaId, extractionTarget, request]() {
+    std::thread([this, serviceId, mediaId, mediaUrl, extractionTarget, request]() {
         QVariantMap video = extractVideo(serviceId, extractionTarget);
-        QMetaObject::invokeMethod(this, [this, video, serviceId, mediaId, request]() {
+        QMetaObject::invokeMethod(this, [this, video, serviceId, mediaId, mediaUrl, request]() {
             if (request != m_playRequestId) {
                 return; // the user picked another media or pressed Stop meanwhile
             }
@@ -832,6 +862,11 @@ void UPipeApplication::playMediaAsync(const QString& serviceId, const QString& m
                 m_playbackEngine.play();
                 if (getSetting(QStringLiteral("saveWatchHistory"), QStringLiteral("true")).toString() == QStringLiteral("true")) {
                     saveWatchPosition(serviceId, mediaId, video.value(QStringLiteral("title")).toString(), 0);
+                    m_database.saveWatchDetails(serviceId, mediaId, mediaUrl,
+                        video.value(QStringLiteral("author")).toString(),
+                        video.value(QStringLiteral("thumbnailUrl")).toString(),
+                        video.value(QStringLiteral("durationSeconds")).toInt());
+                    emit watchHistoryChanged();
                 }
                 emit playbackSourceChanged();
                 emit playbackStateChanged();

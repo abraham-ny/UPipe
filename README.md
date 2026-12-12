@@ -2,6 +2,16 @@
 
 UPipe is a privacy-focused, native multi-service media streaming application for Ubuntu Touch and Linux desktop.
 
+## Documentation
+
+- **[User guide](USER_GUIDE.md)**: how to find, watch, download and collect
+  videos and music with UPipe.
+- **[Developer guide](DEVELOPER_GUIDE.md)**: technologies, architecture,
+  storage, Ubuntu Touch challenges and step-by-step build, test and release
+  instructions (starts with a TL;DR).
+- **[Ubuntu Touch reference](UBUNTU_TOUCH.md)**: building on and installing to
+  a phone, media-hub pitfalls, debugging.
+
 ## Project goals
 
 - native C++ and Qt application
@@ -12,7 +22,10 @@ UPipe is a privacy-focused, native multi-service media streaming application for
 
 ## Current status
 
-This repository currently contains the project foundation, architecture notes, licensing documentation, and a minimal desktop shell that builds successfully with CMake and Qt 5.
+UPipe 0.1.21 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL): search,
+360p playback with seeking and full screen, downloads with saved-file
+playback, playlists, and watch/search history. See the
+[user guide](USER_GUIDE.md) for features and limitations.
 
 ## Build
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.6 – 0.1.21 (Ubuntu Touch)
+
+- Playback on Ubuntu Touch through media-hub: AppArmor audio/video groups,
+  bundled yt-dlp + Deno, YouTube format 18, persistent VideoOutput, screen
+  scaling and Default style.
+- Seeking that works with the aal plugin; Stop resets to 0:00; volume hint
+  instead of a non-working slider.
+- Request ids so a slow earlier load never starts the wrong video; Stop
+  cancels loading.
+- Downloads: ranged 10 MB chunks, redirects, states with errors, pause,
+  resume, retry, cancel; HLS/DASH formats hidden; saved files can be played
+  and deleted; banner and messages; mixed formats listed first.
+- Fixed freezes and lost Cancel taps caused by per-read progress signals.
+- Selection card showing the chosen video, its length or play time and
+  download state; "now playing" markers; full-screen player.
+- Playlists: add from the card, create, play all or from an item, previous/
+  next, automatic next item, reorder, remove, delete.
+- History: play again from the watch history, remove entries, clear watch
+  or search history; history stores URL, author, thumbnail and duration.
+- User guide, developer guide and Ubuntu Touch reference.
+
 ## 0.1.0
 
 - Initial project skeleton
