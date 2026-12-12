@@ -76,6 +76,38 @@ jobs:
           jq --arg version "$version" '.version = $version' manifest.json > manifest.json.tmp
           mv manifest.json.tmp manifest.json
 
+      # yt-dlp (and Deno for YouTube's JavaScript challenge) must be inside
+      # the click: a confined app can only run files from its own package.
+      # bundle/ is not in git, so fetch the official builds here and check
+      # their published SHA-256 sums. Deno has no armhf build; armhf clicks
+      # get yt-dlp only (YouTube then offers audio-only streams).
+      - name: Bundle yt-dlp and Deno
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          case "$TARGET_ARCH" in
+            arm64) ytdlp=yt-dlp_linux_aarch64; deno=deno-aarch64-unknown-linux-gnu ;;
+            armhf) ytdlp=yt-dlp_linux_armv7l;  deno= ;;
+            amd64) ytdlp=yt-dlp_linux;         deno=deno-x86_64-unknown-linux-gnu ;;
+          esac
+          mkdir -p bundle && cd bundle
+          Y=https://github.com/yt-dlp/yt-dlp/releases/latest/download
+          curl -fsSLO "$Y/$ytdlp.zip" -fsSLO "$Y/SHA2-256SUMS"
+          grep " $ytdlp.zip\$" SHA2-256SUMS | sha256sum -c -
+          unzip -q "$ytdlp.zip" -d yt-dlp
+          mv "yt-dlp/$ytdlp" yt-dlp/yt-dlp
+          chmod +x yt-dlp/yt-dlp
+          if [ -n "$deno" ]; then
+            D=https://github.com/denoland/deno/releases/latest/download
+            curl -fsSLO "$D/$deno.zip" -fsSLO "$D/$deno.zip.sha256sum"
+            sha256sum -c "$deno.zip.sha256sum"
+            unzip -q "$deno.zip"
+            chmod +x deno
+          fi
+          rm -f ./*.zip ./*.sha256sum SHA2-256SUMS
+          ls -la . yt-dlp
+
       - name: Build Click package
         env:
           TARGET_ARCH: ${{ matrix.arch }}

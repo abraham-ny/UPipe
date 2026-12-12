@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.1.24
+
+- Autoplay now really starts the next item: media-hub stops the player at
+  the end before reporting it, which reset the position the end check used.
+- Autoplay is a switch with "Up next" in the player; player and Downloads
+  rows no longer cut off their labels on phones.
+- Screenshots in the README and user guide; install section pointing to
+  the release.
+
+## 0.1.23
+
+- Autoplay works: at the end of a video the next playlist item or feed
+  result plays, with "Up next" shown. Switch it in the player (↻ Autoplay)
+  or in Settings; on by default.
+- 42 little messages, shown at random while waiting.
+- Player: title on up to two lines; Playlist, Download and Autoplay in their
+  own row; controls no longer cut off on phones.
+- Release clicks built by CI now bundle yt-dlp and Deno (checksum-verified).
+
+## 0.1.22
+
+- "More results" at the end of the feed loads the next page (all services).
+- "+ Playlist" in the player.
+- Tapping another playlist item no longer flips between videos:
+  media-hub's false "end of media" on a source change is ignored, and the
+  old video's last frame is covered by the new one's thumbnail while it
+  loads.
+
+## 0.1.6 – 0.1.21 (Ubuntu Touch)
+
+- Playback on Ubuntu Touch through media-hub: AppArmor audio/video groups,
+  bundled yt-dlp + Deno, YouTube format 18, persistent VideoOutput, screen
+  scaling and Default style.
+- Seeking that works with the aal plugin; Stop resets to 0:00; volume hint
+  instead of a non-working slider.
+- Request ids so a slow earlier load never starts the wrong video; Stop
+  cancels loading.
+- Downloads: ranged 10 MB chunks, redirects, states with errors, pause,
+  resume, retry, cancel; HLS/DASH formats hidden; saved files can be played
+  and deleted; banner and messages; mixed formats listed first.
+- Fixed freezes and lost Cancel taps caused by per-read progress signals.
+- Selection card showing the chosen video, its length or play time and
+  download state; "now playing" markers; full-screen player.
+- Playlists: add from the card, create, play all or from an item, previous/
+  next, automatic next item, reorder, remove, delete.
+- History: play again from the watch history, remove entries, clear watch
+  or search history; history stores URL, author, thumbnail and duration.
+- User guide, developer guide and Ubuntu Touch reference.
+
 ## 0.1.0
 
 - Initial project skeleton

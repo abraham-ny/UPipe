@@ -3,7 +3,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QProcess>
+#include "core/extraction/ParsingUtils.h"
+#include "core/extraction/YtDlpRunner.h"
 #include <QUrl>
 #include <QVariant>
 
@@ -139,56 +140,41 @@ bool SoundCloudService::parseSearch(const QByteArray& payload, QList<SearchResul
             ? object.value(QStringLiteral("webpage_url")).toString()
             : object.value(QStringLiteral("permalink_url")).toString());
         searchResult.thumbnailUrl = QUrl(ytDlpResults
-            ? object.value(QStringLiteral("thumbnail")).toString()
+            ? upipe::parse::ytDlpThumbnail(object)
             : object.value(QStringLiteral("artwork_url")).toString());
+        // yt-dlp gives seconds, the SoundCloud API milliseconds.
+        searchResult.durationSeconds = ytDlpResults
+            ? static_cast<int>(object.value(QStringLiteral("duration")).toDouble())
+            : object.value(QStringLiteral("duration")).toInt() / 1000;
         results.append(searchResult);
     }
 
     return !results.isEmpty();
 }
 
-bool SoundCloudService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage) const
+bool SoundCloudService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage, int page) const
 {
     if (errorMessage) {
         errorMessage->clear();
     }
 
-    QProcess process;
-    process.setProcessChannelMode(QProcess::SeparateChannels);
-    process.start(QStringLiteral("yt-dlp"), {
+    const YtDlpResult result = YtDlpRunner::run({
         QStringLiteral("--dump-single-json"),
         QStringLiteral("--flat-playlist"),
         QStringLiteral("--skip-download"),
-        QStringLiteral("scsearch10:") + query
-    });
+        QStringLiteral("--playlist-items"),
+        QStringLiteral("%1-%2").arg((qMax(1, page) - 1) * 10 + 1).arg(qMax(1, page) * 10),
+        QStringLiteral("scsearch%1:").arg(qMax(1, page) * 10) + query
+    }, 45000, QStringLiteral("yt-dlp timed out while fetching SoundCloud results"));
 
-    if (!process.waitForStarted(5000)) {
+    if (!result.ok) {
         results.clear();
         if (errorMessage) {
-            *errorMessage = QStringLiteral("Could not start yt-dlp: ") + process.errorString();
+            *errorMessage = result.errorMessage;
         }
         return false;
     }
-    if (!process.waitForFinished(30000)) {
-        process.kill();
-        process.waitForFinished(1000);
-        results.clear();
-        if (errorMessage) {
-            *errorMessage = QStringLiteral("yt-dlp timed out while fetching SoundCloud results");
-        }
-        return false;
-    }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-        results.clear();
-        if (errorMessage) {
-            const QString details = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
-            *errorMessage = details.isEmpty()
-                ? QStringLiteral("yt-dlp exited with code ") + QString::number(process.exitCode())
-                : details;
-        }
-        return false;
-    }
-    if (!parseSearch(process.readAllStandardOutput(), results)) {
+    if (!parseSearch(result.output, results)) {
         if (errorMessage) {
             *errorMessage = QStringLiteral("yt-dlp returned no parseable SoundCloud results");
         }

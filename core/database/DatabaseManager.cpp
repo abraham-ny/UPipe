@@ -5,6 +5,8 @@
 #include <QtSql/QSqlError>
 #include <QtSql/QSqlQuery>
 #include <QDateTime>
+#include <QList>
+#include <QPair>
 #include <QVariant>
 #include <QUuid>
 
@@ -209,16 +211,176 @@ QVariantList DatabaseManager::playlists() const
     }
 
     QSqlQuery query(m_database);
-    if (!query.exec(QStringLiteral("SELECT id, name FROM playlists ORDER BY created_at DESC"))) {
+    if (!query.exec(QStringLiteral(
+            "SELECT p.id, p.name, (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) "
+            "FROM playlists p ORDER BY p.created_at DESC, p.id DESC"))) {
         return items;
     }
     while (query.next()) {
         QVariantMap item;
-        item.insert(QStringLiteral("id"), query.value(0));
+        item.insert(QStringLiteral("id"), query.value(0).toInt());
         item.insert(QStringLiteral("name"), query.value(1).toString());
+        item.insert(QStringLiteral("itemCount"), query.value(2).toInt());
         items.append(item);
     }
     return items;
+}
+
+int DatabaseManager::playlistIdByName(const QString& name) const
+{
+    if (!isOpen()) {
+        return -1;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT id FROM playlists WHERE name = :name"));
+    query.bindValue(QStringLiteral(":name"), name.trimmed());
+    return query.exec() && query.next() ? query.value(0).toInt() : -1;
+}
+
+bool DatabaseManager::deletePlaylist(int playlistId)
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("DELETE FROM playlist_items WHERE playlist_id = :id"));
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    if (!query.exec()) {
+        return false;
+    }
+    query.prepare(QStringLiteral("DELETE FROM playlists WHERE id = :id"));
+    query.bindValue(QStringLiteral(":id"), playlistId);
+    return query.exec() && query.numRowsAffected() > 0;
+}
+
+bool DatabaseManager::addPlaylistItem(int playlistId, const QVariantMap& item)
+{
+    const QString serviceId = item.value(QStringLiteral("serviceId")).toString();
+    const QString mediaId = item.value(QStringLiteral("mediaId")).toString();
+    if (!isOpen() || serviceId.isEmpty() || mediaId.isEmpty()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT COUNT(*) FROM playlist_items WHERE playlist_id = :playlist AND service_id = :service AND media_id = :media"));
+    query.bindValue(QStringLiteral(":playlist"), playlistId);
+    query.bindValue(QStringLiteral(":service"), serviceId);
+    query.bindValue(QStringLiteral(":media"), mediaId);
+    if (!query.exec() || !query.next() || query.value(0).toInt() > 0) {
+        return false;
+    }
+    query.prepare(QStringLiteral("SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_items WHERE playlist_id = :playlist"));
+    query.bindValue(QStringLiteral(":playlist"), playlistId);
+    if (!query.exec() || !query.next()) {
+        return false;
+    }
+    const int position = query.value(0).toInt();
+    query.prepare(QStringLiteral(
+        "INSERT INTO playlist_items(playlist_id, position, service_id, media_id, title, author, url, thumbnail_url, duration_seconds, added_at) "
+        "VALUES(:playlist, :position, :service, :media, :title, :author, :url, :thumbnail, :duration, :added)"));
+    query.bindValue(QStringLiteral(":playlist"), playlistId);
+    query.bindValue(QStringLiteral(":position"), position);
+    query.bindValue(QStringLiteral(":service"), serviceId);
+    query.bindValue(QStringLiteral(":media"), mediaId);
+    query.bindValue(QStringLiteral(":title"), item.value(QStringLiteral("title")).toString());
+    query.bindValue(QStringLiteral(":author"), item.value(QStringLiteral("author")).toString());
+    query.bindValue(QStringLiteral(":url"), item.value(QStringLiteral("url")).toString());
+    query.bindValue(QStringLiteral(":thumbnail"), item.value(QStringLiteral("thumbnailUrl")).toString());
+    query.bindValue(QStringLiteral(":duration"), item.value(QStringLiteral("durationSeconds")).toInt());
+    query.bindValue(QStringLiteral(":added"), QDateTime::currentSecsSinceEpoch());
+    return query.exec();
+}
+
+QVariantList DatabaseManager::playlistItems(int playlistId) const
+{
+    QVariantList items;
+    if (!isOpen()) {
+        return items;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+        "SELECT id, service_id, media_id, title, author, url, thumbnail_url, duration_seconds "
+        "FROM playlist_items WHERE playlist_id = :playlist ORDER BY position, id"));
+    query.bindValue(QStringLiteral(":playlist"), playlistId);
+    if (!query.exec()) {
+        return items;
+    }
+    while (query.next()) {
+        QVariantMap item;
+        item.insert(QStringLiteral("itemId"), query.value(0).toInt());
+        item.insert(QStringLiteral("serviceId"), query.value(1).toString());
+        item.insert(QStringLiteral("id"), query.value(2).toString());
+        item.insert(QStringLiteral("title"), query.value(3).toString());
+        item.insert(QStringLiteral("author"), query.value(4).toString());
+        item.insert(QStringLiteral("url"), query.value(5).toString());
+        item.insert(QStringLiteral("thumbnailUrl"), query.value(6).toString());
+        item.insert(QStringLiteral("durationSeconds"), query.value(7).toInt());
+        item.insert(QStringLiteral("type"), QStringLiteral("video"));
+        items.append(item);
+    }
+    return items;
+}
+
+bool DatabaseManager::removePlaylistItem(int itemId)
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT playlist_id, position FROM playlist_items WHERE id = :id"));
+    query.bindValue(QStringLiteral(":id"), itemId);
+    if (!query.exec() || !query.next()) {
+        return false;
+    }
+    const int playlistId = query.value(0).toInt();
+    const int position = query.value(1).toInt();
+    query.prepare(QStringLiteral("DELETE FROM playlist_items WHERE id = :id"));
+    query.bindValue(QStringLiteral(":id"), itemId);
+    if (!query.exec()) {
+        return false;
+    }
+    query.prepare(QStringLiteral("UPDATE playlist_items SET position = position - 1 WHERE playlist_id = :playlist AND position > :position"));
+    query.bindValue(QStringLiteral(":playlist"), playlistId);
+    query.bindValue(QStringLiteral(":position"), position);
+    return query.exec();
+}
+
+bool DatabaseManager::movePlaylistItem(int itemId, int delta)
+{
+    if (!isOpen() || (delta != -1 && delta != 1)) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("SELECT playlist_id, position FROM playlist_items WHERE id = :id"));
+    query.bindValue(QStringLiteral(":id"), itemId);
+    if (!query.exec() || !query.next()) {
+        return false;
+    }
+    const int playlistId = query.value(0).toInt();
+    const int position = query.value(1).toInt();
+
+    query.prepare(QStringLiteral("SELECT id FROM playlist_items WHERE playlist_id = :playlist AND position = :position"));
+    query.bindValue(QStringLiteral(":playlist"), playlistId);
+    query.bindValue(QStringLiteral(":position"), position + delta);
+    if (!query.exec() || !query.next()) {
+        return false; // already first or last
+    }
+    const int neighbourId = query.value(0).toInt();
+
+    m_database.transaction();
+    QSqlQuery update(m_database);
+    update.prepare(QStringLiteral("UPDATE playlist_items SET position = :position WHERE id = :id"));
+    update.bindValue(QStringLiteral(":position"), position + delta);
+    update.bindValue(QStringLiteral(":id"), itemId);
+    bool ok = update.exec();
+    update.bindValue(QStringLiteral(":position"), position);
+    update.bindValue(QStringLiteral(":id"), neighbourId);
+    ok = ok && update.exec();
+    if (ok) {
+        m_database.commit();
+    } else {
+        m_database.rollback();
+    }
+    return ok;
 }
 
 bool DatabaseManager::saveWatchHistory(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds)
@@ -236,6 +398,26 @@ bool DatabaseManager::saveWatchHistory(const QString& serviceId, const QString& 
     return query.exec();
 }
 
+bool DatabaseManager::saveWatchDetails(const QString& serviceId, const QString& mediaId, const QString& url,
+                                       const QString& author, const QString& thumbnailUrl, int durationSeconds)
+{
+    if (!isOpen() || serviceId.isEmpty() || mediaId.isEmpty()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral(
+        "UPDATE watch_history SET url = COALESCE(NULLIF(:url, ''), url), author = :author, "
+        "thumbnail_url = :thumbnail, duration_seconds = :duration "
+        "WHERE service_id = :service_id AND media_id = :media_id"));
+    query.bindValue(QStringLiteral(":url"), url);
+    query.bindValue(QStringLiteral(":author"), author);
+    query.bindValue(QStringLiteral(":thumbnail"), thumbnailUrl);
+    query.bindValue(QStringLiteral(":duration"), durationSeconds);
+    query.bindValue(QStringLiteral(":service_id"), serviceId);
+    query.bindValue(QStringLiteral(":media_id"), mediaId);
+    return query.exec();
+}
+
 QVariantList DatabaseManager::watchHistory() const
 {
     QVariantList items;
@@ -243,7 +425,9 @@ QVariantList DatabaseManager::watchHistory() const
         return items;
     }
     QSqlQuery query(m_database);
-    if (!query.exec(QStringLiteral("SELECT service_id, media_id, title, position_seconds FROM watch_history ORDER BY updated_at DESC"))) {
+    if (!query.exec(QStringLiteral(
+            "SELECT service_id, media_id, title, position_seconds, url, author, thumbnail_url, duration_seconds, updated_at "
+            "FROM watch_history ORDER BY updated_at DESC"))) {
         return items;
     }
     while (query.next()) {
@@ -252,9 +436,55 @@ QVariantList DatabaseManager::watchHistory() const
         item.insert(QStringLiteral("mediaId"), query.value(1).toString());
         item.insert(QStringLiteral("title"), query.value(2).toString());
         item.insert(QStringLiteral("positionSeconds"), query.value(3).toInt());
+        item.insert(QStringLiteral("url"), query.value(4).toString());
+        item.insert(QStringLiteral("author"), query.value(5).toString());
+        item.insert(QStringLiteral("thumbnailUrl"), query.value(6).toString());
+        item.insert(QStringLiteral("durationSeconds"), query.value(7).toInt());
+        item.insert(QStringLiteral("updatedAt"), query.value(8).toLongLong());
         items.append(item);
     }
     return items;
+}
+
+bool DatabaseManager::removeWatchHistory(const QString& serviceId, const QString& mediaId)
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("DELETE FROM watch_history WHERE service_id = :service_id AND media_id = :media_id"));
+    query.bindValue(QStringLiteral(":service_id"), serviceId);
+    query.bindValue(QStringLiteral(":media_id"), mediaId);
+    return query.exec() && query.numRowsAffected() > 0;
+}
+
+bool DatabaseManager::clearWatchHistory()
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    return query.exec(QStringLiteral("DELETE FROM watch_history"));
+}
+
+bool DatabaseManager::removeSearchHistory(const QString& searchQuery)
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    query.prepare(QStringLiteral("DELETE FROM search_history WHERE query = :query"));
+    query.bindValue(QStringLiteral(":query"), searchQuery);
+    return query.exec() && query.numRowsAffected() > 0;
+}
+
+bool DatabaseManager::clearSearchHistory()
+{
+    if (!isOpen()) {
+        return false;
+    }
+    QSqlQuery query(m_database);
+    return query.exec(QStringLiteral("DELETE FROM search_history"));
 }
 
 bool DatabaseManager::ensureSchema() const
@@ -284,6 +514,39 @@ bool DatabaseManager::ensureSchema() const
         return false;
     }
 
+    const bool playlistItemsOk = query.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS playlist_items (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+        "playlist_id INTEGER NOT NULL, position INTEGER NOT NULL, service_id TEXT NOT NULL, "
+        "media_id TEXT NOT NULL, title TEXT NOT NULL, author TEXT, url TEXT, thumbnail_url TEXT, "
+        "duration_seconds INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL)"));
+    if (!playlistItemsOk) {
+        return false;
+    }
+
     const bool watchHistoryOk = query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS watch_history (id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, media_id TEXT NOT NULL, title TEXT NOT NULL, position_seconds INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, UNIQUE(service_id, media_id))"));
-    return watchHistoryOk;
+    if (!watchHistoryOk) {
+        return false;
+    }
+
+    // Columns added in 0.1.21 so entries can be played again from the
+    // history. Older databases get them here.
+    QStringList existingColumns;
+    if (query.exec(QStringLiteral("PRAGMA table_info(watch_history)"))) {
+        while (query.next()) {
+            existingColumns.append(query.value(1).toString());
+        }
+    }
+    const QList<QPair<QString, QString>> addedColumns = {
+        {QStringLiteral("url"), QStringLiteral("TEXT")},
+        {QStringLiteral("author"), QStringLiteral("TEXT")},
+        {QStringLiteral("thumbnail_url"), QStringLiteral("TEXT")},
+        {QStringLiteral("duration_seconds"), QStringLiteral("INTEGER NOT NULL DEFAULT 0")},
+    };
+    for (const auto& column : addedColumns) {
+        if (!existingColumns.contains(column.first)
+            && !query.exec(QStringLiteral("ALTER TABLE watch_history ADD COLUMN %1 %2").arg(column.first, column.second))) {
+            return false;
+        }
+    }
+    return true;
 }

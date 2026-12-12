@@ -1,0 +1,279 @@
+# UPipe user guide
+
+UPipe lets you search, watch, download and collect videos and music from
+YouTube, SoundCloud, PeerTube, Bandcamp and media.ccc.de on your Ubuntu
+Touch phone. It needs no Google account, shows no ads and keeps everything
+it remembers (history, playlists, downloads) on your phone.
+
+This guide was written for UPipe 0.1.24 on a Pixel 3a XL with Ubuntu Touch
+24.04. Other phones look the same, apart from the screen size.
+
+<p align="center">
+  <img src="docs/screenshots/feed.png" width="200" alt="Feed">
+  <img src="docs/screenshots/player.png" width="200" alt="Player">
+  <img src="docs/screenshots/playlist.png" width="200" alt="Playlist">
+</p>
+
+**Quick start**
+
+1. Open **UPipe** from the app drawer. The feed shows what's trending.
+2. Tap a video. A card at the bottom shows its title and length.
+3. Tap **▶ Play**. The stream takes about 15–20 seconds to start.
+
+---
+
+## Contents
+
+1. [Finding something to watch](#1-finding-something-to-watch)
+2. [Watching](#2-watching)
+3. [Downloading](#3-downloading)
+4. [Playlists](#4-playlists)
+5. [History](#5-history)
+6. [Settings](#6-settings)
+7. [Good to know](#7-good-to-know)
+8. [When something goes wrong](#8-when-something-goes-wrong)
+
+---
+
+## 1. Finding something to watch
+
+### The feed
+
+UPipe opens on the **Feed** page. At the top you choose the **service**
+(YouTube, SoundCloud, PeerTube, Bandcamp, media.ccc.de). The colour of the
+app follows the service: red for YouTube, orange for SoundCloud, and so on.
+
+Type in the search field and tap **Go**. Without a search, the feed shows
+what's trending or new on that service. Earlier searches are offered as
+suggestions while you type.
+
+Each result shows its thumbnail, its title (up to two lines), the channel or
+artist, and its length on the thumbnail.
+
+At the end of the list, tap **More results** to load the next page. The new
+results are added below the ones you already have. When the service has
+nothing more, the button says **No more results**.
+
+### Choosing a video
+
+Tap a result to select it. The selected result gets a thick coloured border,
+and a **card** appears at the bottom of the screen with:
+
+- the thumbnail, title and channel,
+- its length, or, if it's the one playing, the current time
+  (for example *▶ Playing 1:23 / 12:09*),
+- whether it has been downloaded or is downloading,
+- the buttons **▶ Play**, **↓ Download** and **+ Playlist**.
+
+So you always see which video a button acts on.
+
+If something else is already playing, the card says so in a
+*Now playing: …* line, and its Play button reads **Play this instead**. Tap
+**Player ›** in that line to go back to what's playing. The video in the
+player is also marked **▶ NOW PLAYING** (or **❚❚ PAUSED**) in the list.
+
+---
+
+## 2. Watching
+
+Tap **▶ Play** on the card. The player opens and shows *Fetching the
+stream…* with the new video's title and thumbnail over the video area, so
+the previous video is out of sight until the new one starts. That usually
+takes **15–20 seconds** on a Pixel 3a XL, because the phone has to work out
+the real video address first. If you choose another video while one is loading, UPipe forgets the
+first one and plays the one you chose last.
+
+### Player controls
+
+| Control | What it does |
+|---|---|
+| **▶ Play / ❚❚ Pause** | Starts or pauses playback. |
+| **−10s / +10s** | Jumps 10 seconds back or forward. |
+| **■ Stop** | Stops playback and goes back to 0:00. Also cancels a video that is still loading. |
+| Slider | Drag and let go to jump to that point. |
+| **Full screen** (top right of the video) | Hides everything except the video, including the phone's status bar. |
+| **Back** | Back to the feed. Playback continues. |
+| **+ Playlist** | Adds what's playing to a playlist (see [Playlists](#4-playlists)). |
+| **↓ Download** | Downloads what's playing (see [Downloading](#3-downloading)). |
+| **Autoplay** switch | Whether the next video starts by itself when one ends (see below). |
+
+**Volume:** use the phone's volume buttons. Ubuntu Touch doesn't let apps
+set their own volume, so UPipe has no volume slider.
+
+While you wait, UPipe shows a little joke every few seconds. There are 42
+of them, in random order.
+
+### Autoplay
+
+With **Autoplay on**, when a video ends UPipe plays the next one by itself:
+
+- in a playlist, the next item;
+- otherwise, the next result in the feed list.
+
+The **Autoplay** switch below the buttons shows *Up next: …*, the one that
+will play. Tap the switch (or its text) to turn autoplay off; playback then
+stops at the end of each video. The same switch is in Settings as **Autoplay next item**. Autoplay is
+on until you turn it off.
+
+### Full screen
+
+Tap **Full screen** in the corner of the video. To control playback, tap the
+video: the time, **−10s**, **Play/Pause** and **+10s** appear at the bottom
+for four seconds. Tap **✕ Exit full screen** in the corner to leave.
+Whether the picture turns sideways depends on your phone's rotation lock.
+
+---
+
+## 3. Downloading
+
+1. Select a video and tap **↓ Download** (on the card or in the player).
+2. Pick a **format**. They're listed in this order:
+   - **Mixed video + audio**: a normal video file. This is what you want
+     most of the time.
+   - **Audio only**: just the sound, smaller. Good for music.
+   - **Video only (no audio)**: a picture without sound.
+3. Change the file name if you like, and tap **Download**.
+
+A message confirms the start, and a bar above the bottom buttons shows the
+progress. Tap that bar to open the **Downloads** page. When the download is
+done you see **✓ Saved**; if it fails you see **⚠ Download failed** with the
+reason. The video's card then shows **✓ Downloaded** and its button changes
+to **✓ Saved**.
+
+### The Downloads page
+
+<img src="docs/screenshots/downloads.png" width="200" align="right" alt="Downloads page">
+
+- **Running downloads** show their progress with **Pause**, **Resume**,
+  **Retry** (after a failure) and **Cancel**. Cancel removes the half-done
+  file and confirms with *✕ Download cancelled*.
+- **Saved files** lists everything you've downloaded, newest first. Tap
+  **▶ Play** to watch a file without internet, or **Delete** to remove it
+  (UPipe asks first).
+
+Downloads are stored in UPipe's own folder on the phone
+(`~/.local/share/upipe.abraham/Downloads`). Other apps can't see them yet.
+
+Some formats can't be downloaded as one file. This affects many SoundCloud
+tracks. The download dialog tells you when that's the case.
+
+---
+
+## 4. Playlists
+
+### Adding a video
+
+Select a video and tap **+ Playlist** on its card, or tap **+ Playlist** at
+the top of the player while it plays. A list of your playlists opens:
+
+- tap a playlist to add the video to it, or
+- type a name at the bottom and tap **+ Create** to make a new playlist with
+  the video in it.
+
+If the video is already in that playlist, UPipe tells you and doesn't add
+it twice. Downloaded files can't be added to playlists.
+
+### Managing a playlist
+
+Open the **Playlists** page from the bottom bar. You can also create an
+empty playlist here. Tap a playlist to open it:
+
+| Button | What it does |
+|---|---|
+| **▶ Play all** | Plays the playlist from the start. |
+| Tap an item | Plays the playlist from that item on. |
+| **▲ / ▼** | Moves the item up or down. |
+| **✕** | Removes the item from the playlist. |
+| **Delete** | Deletes the whole playlist (UPipe asks first). Downloaded files are kept. |
+| **‹ Playlists** | Back to the list of playlists. |
+
+### Playing a playlist
+
+When a video ends, the next one starts by itself (unless you switched
+[autoplay](#autoplay) off). The player shows
+*Playlist: name · 2 / 5* with **⏮ Prev** and **Next ⏭**. The item that's
+playing is highlighted in the playlist, and the playlist is marked
+*▶ playing* on the Playlists page. You can reorder or remove items while
+the playlist plays. Playing a single video from the feed ends playlist
+playback.
+
+---
+
+## 5. History
+
+<img src="docs/screenshots/library.png" width="200" align="right" alt="Library page">
+
+The **Library** page in the bottom bar shows what you've watched and
+searched.
+
+**Watch history** lists every video you've played, newest first, with the
+channel, how far you got (for example *3:12 of 10:04*) and when you watched
+it.
+
+- Tap an entry, or its **▶**, to play it again.
+- Tap **✕** to remove one entry.
+- Tap **Clear all** to remove the whole watch history (UPipe asks first).
+  Playlists and downloads are not affected.
+
+**Search history** lists your earlier searches.
+
+- Tap one to search for it again.
+- **✕** removes one, **Clear all** removes them all.
+
+You can stop UPipe from keeping either history in [Settings](#6-settings).
+
+---
+
+## 6. Settings
+
+Open the settings with the round **S** button at the top right.
+
+| Setting | What it does |
+|---|---|
+| **Appearance** | Light, Dark or True Black (saves battery on OLED screens such as the Pixel 3a XL's). |
+| **Content → default service** | Which service is selected when UPipe starts. |
+| **Autoplay next item** | Same as the **Autoplay** switch in the player. |
+| **Save watch history** | Turn off to stop recording what you watch. |
+| **Save search history** | Turn off to stop recording what you search. |
+
+**Background playback**, the download quality choice (*Best available*,
+*Audio only*, …) and **Confirm downloads on mobile data** are remembered but
+don't do anything yet.
+
+---
+
+## 7. Good to know
+
+- **Video quality is 360p.** Ubuntu Touch's video player can only play
+  YouTube videos that have sound and picture in one stream, and YouTube only
+  offers that at 360p.
+- **Starting a video takes 15–20 seconds** on a Pixel 3a XL. Seeking and
+  pausing are instant once it plays.
+- **No speed control.** Ubuntu Touch's player only plays at normal speed.
+- **No volume slider.** Use the volume buttons.
+- **YouTube changes often.** If videos stop playing for everyone, UPipe
+  needs a newer built-in copy of yt-dlp, the tool that finds the video
+  addresses. That comes with an app update.
+- **Subscriptions** can't be added from the app yet.
+- **Privacy:** UPipe talks directly to the services. History, playlists and
+  downloads stay on the phone and are removed when you uninstall UPipe.
+
+---
+
+## 8. When something goes wrong
+
+| Problem | What to try |
+|---|---|
+| A video loads forever | Wait 20 seconds. Then tap **■ Stop** and **▶ Play** again. Check that you're online. |
+| *No playable stream found* | Some videos (age-restricted, live streams, members-only) can't be played. Try another video. |
+| Sound but a black picture | Leave the player page and come back, or tap Stop and Play. |
+| The picture stands still but the time keeps running | The app was hidden while playing. Switch to another app and back. |
+| The app doesn't react | Close it in the app switcher (swipe the card up) and start it again from the app drawer. |
+| A download fails | Tap **Retry** on the Downloads page. If it keeps failing, the format may not be downloadable; try another. |
+| SoundCloud download not possible | Many SoundCloud tracks are only offered as streaming playlists, which can't be saved as a file. |
+
+To find out which version you have, look at the name in the app drawer
+(for example *UPipe 0.1.24*) or open Settings.
+
+To report a problem, open an issue on the project's GitHub page. Say which
+phone and UPipe version you use and what you tapped before it went wrong.

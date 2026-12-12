@@ -48,11 +48,11 @@ HttpRequestResult HttpClient::fetch(const QUrl& url,
     QEventLoop loop;
     connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
 
+    QTimer timer;
+    timer.setSingleShot(true);
+    connect(&timer, &QTimer::timeout, reply, &QNetworkReply::abort);
     if (timeoutMs > 0) {
-        QTimer timer;
-        timer.setSingleShot(true);
         timer.start(timeoutMs);
-        connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
     }
 
     loop.exec();

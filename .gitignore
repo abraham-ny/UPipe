@@ -45,3 +45,6 @@ qrc_*.cpp
 *.swp
 *~
 .DS_Store
+
+# Bundled third-party binaries (downloaded at build time)
+/bundle/

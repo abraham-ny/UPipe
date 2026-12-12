@@ -3,7 +3,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QProcess>
+#include "core/extraction/ParsingUtils.h"
+#include "core/extraction/YtDlpRunner.h"
 #include <QUrl>
 #include <QVariant>
 
@@ -55,12 +56,16 @@ bool YouTubeService::parseSearch(const QByteArray& payload, QList<SearchResult>&
         result.id = id;
         result.title = title;
         result.author = entry.value(QStringLiteral("uploader")).toString();
+        if (result.author.isEmpty()) {
+            result.author = entry.value(QStringLiteral("channel")).toString();
+        }
         result.type = QStringLiteral("video");
         const QString entryUrl = entry.value(QStringLiteral("url")).toString();
         result.url = QUrl(entryUrl.isEmpty()
             ? QStringLiteral("https://www.youtube.com/watch?v=") + id
             : entryUrl);
-        result.thumbnailUrl = QUrl(entry.value(QStringLiteral("thumbnail")).toString());
+        result.thumbnailUrl = QUrl(upipe::parse::ytDlpThumbnail(entry));
+        result.durationSeconds = static_cast<int>(entry.value(QStringLiteral("duration")).toDouble());
         results.append(result);
     };
 
@@ -131,6 +136,7 @@ bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
         const bool sizeIsApproximate = exactSize <= 0 && approximateSize > 0;
         const qint64 sizeBytes = sizeIsApproximate ? approximateSize : exactSize;
         const QString extension = format.value(QStringLiteral("ext")).toString();
+        const QString protocol = format.value(QStringLiteral("protocol")).toString();
         if (videoCodec == QStringLiteral("none") && !audioCodec.isEmpty() && audioCodec != QStringLiteral("none")) {
             AudioStream stream;
             stream.id = format.value(QStringLiteral("format_id")).toString();
@@ -141,6 +147,7 @@ bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
             stream.codec = audioCodec;
             stream.extension = extension;
             stream.url = url;
+            stream.protocol = protocol;
             stream.bitrate = format.value(QStringLiteral("abr")).toInt();
             stream.sizeBytes = sizeBytes;
             stream.sizeIsApproximate = sizeIsApproximate;
@@ -157,6 +164,7 @@ bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
             stream.audioCodec = audioCodec;
             stream.extension = extension;
             stream.url = url;
+            stream.protocol = protocol;
             stream.width = format.value(QStringLiteral("width")).toInt();
             stream.height = format.value(QStringLiteral("height")).toInt();
             stream.fps = format.value(QStringLiteral("fps")).toInt();
@@ -183,37 +191,32 @@ bool YouTubeService::extractMediaUrl(const QString& mediaUrl, Video& video, QStr
         errorMessage->clear();
     }
 
-    QProcess process;
-    process.setProcessChannelMode(QProcess::SeparateChannels);
-    process.start(QStringLiteral("yt-dlp"), {
+    QStringList arguments {
         QStringLiteral("--dump-single-json"),
         QStringLiteral("--skip-download"),
         QStringLiteral("--no-playlist"),
-        mediaUrl
-    });
+    };
 
-    if (!process.waitForStarted(5000)) {
-        if (errorMessage) {
-            *errorMessage = QStringLiteral("Could not start yt-dlp: ") + process.errorString();
-        }
-        return false;
+    // Note: do not use the faster android_vr client here. Its stream URLs only
+    // answer bounded byte ranges; media-hub's GStreamer source requests the whole
+    // file and gets HTTP 403, so nothing plays.
+    if (canHandleUrl(mediaUrl)) {
+        // UPipe plays progressive streams only; skipping the HLS manifest saves ~2 s.
+        arguments << QStringLiteral("--extractor-args") << QStringLiteral("youtube:skip=hls");
     }
-    if (!process.waitForFinished(45000)) {
-        process.kill();
-        process.waitForFinished(1000);
+    arguments << mediaUrl;
+
+    const YtDlpResult result = YtDlpRunner::run(
+        arguments, 60000, QStringLiteral("yt-dlp timed out while extracting media"));
+
+    if (!result.ok) {
         if (errorMessage) {
-            *errorMessage = QStringLiteral("yt-dlp timed out while extracting media");
-        }
-        return false;
-    }
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-        if (errorMessage) {
-            *errorMessage = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+            *errorMessage = result.errorMessage;
         }
         return false;
     }
 
-    if (!parseVideo(process.readAllStandardOutput(), video)) {
+    if (!parseVideo(result.output, video)) {
         if (errorMessage) {
             *errorMessage = QStringLiteral("yt-dlp returned no playable formats");
         }
@@ -222,51 +225,34 @@ bool YouTubeService::extractMediaUrl(const QString& mediaUrl, Video& video, QStr
     return true;
 }
 
-bool YouTubeService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage) const
+bool YouTubeService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage, int page) const
 {
     if (errorMessage) {
         errorMessage->clear();
     }
 
-    QProcess process;
-    process.setProcessChannelMode(QProcess::SeparateChannels);
-    process.start(QStringLiteral("yt-dlp"), {
+    const YtDlpResult result = YtDlpRunner::run({
         QStringLiteral("--dump-single-json"),
         QStringLiteral("--flat-playlist"),
         QStringLiteral("--skip-download"),
-        QStringLiteral("ytsearch10:") + query
-    });
+        QStringLiteral("--playlist-items"),
+        QStringLiteral("%1-%2").arg((qMax(1, page) - 1) * 10 + 1).arg(qMax(1, page) * 10),
+        QStringLiteral("ytsearch%1:").arg(qMax(1, page) * 10) + query
+    }, 45000, QStringLiteral("yt-dlp timed out while fetching YouTube results"));
 
-    if (!process.waitForStarted(5000)) {
+    if (!result.ok) {
         results.clear();
         if (errorMessage) {
-            *errorMessage = QStringLiteral("Could not start yt-dlp: ") + process.errorString();
-        }
-        return false;
-    }
-    if (!process.waitForFinished(30000)) {
-        process.kill();
-        process.waitForFinished(1000);
-        results.clear();
-        if (errorMessage) {
-            *errorMessage = QStringLiteral("yt-dlp timed out while fetching YouTube results");
+            *errorMessage = result.errorMessage;
         }
         return false;
     }
 
-    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
-        results.clear();
-        if (errorMessage) {
-            const QString details = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
-            *errorMessage = details.isEmpty()
-                ? QStringLiteral("yt-dlp exited with code ") + QString::number(process.exitCode())
-                : details;
-        }
-        return false;
-    }
-
-    return parseSearch(process.readAllStandardOutput(), results);
+    if (!parseSearch(result.output, results)) {
         if (errorMessage) {
             *errorMessage = QStringLiteral("yt-dlp returned no parseable YouTube results");
         }
+        return false;
+    }
+    return true;
 }
