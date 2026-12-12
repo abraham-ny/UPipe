@@ -9,7 +9,7 @@ device:
 | Device | Google **Pixel 3a XL** (`bonito`), arm64 |
 | OS | Ubuntu Touch 24.04 (Lomiri, Qt 5.15, media-hub) |
 | Screen | 1080 × 2160, `GRID_UNIT_PX=25` (scale factor 3.125) |
-| Result | YouTube search, thumbnails and 360p video playback with sound working in UPipe 0.1.6 |
+| Result | YouTube search, thumbnails, 360p video playback with sound, seeking and downloads working in UPipe 0.1.17 |
 
 Other devices should behave the same way, except for the grid unit (screen
 scale) and the speed numbers below.
@@ -50,6 +50,17 @@ Qt Multimedia on Ubuntu Touch goes through the `aal` plugin to the
    `souphttpsrc` requests the whole file (open-ended range). URLs from
    yt-dlp's fast `android_vr` client only answer bounded ranges and return
    **HTTP 403** in media-hub, so UPipe uses yt-dlp's default clients.
+
+5. **`MediaPlayer.seekable` stays false.** The plugin can always seek but
+   never emits `seekableChanged`, so anything bound to `seekable` keeps its
+   initial `false`. UPipe enables seeking once `duration > 0`.
+6. **Seek requests less than 250 ms apart are dropped**, and while a seek runs
+   `position` briefly reads garbage (e.g. `-140462611`). Seek relative to the
+   last plausible position, and seek once when the slider is released, not
+   on every move. A seek to exactly `duration` is treated as end of media.
+7. **Per-player volume does nothing.** The plugin's `setVolume` discards the
+   value and its `volume` reports 1.0 as `1` (shown as 1 %). Use the phone's
+   volume keys.
 
 ## 3. Bundled extractor (yt-dlp + Deno)
 
@@ -122,7 +133,7 @@ Ubuntu Touch 24.04 has no `pkcon`. Install through the click service:
 
 ```bash
 busctl --system call com.lomiri.click /com/lomiri/click \
-  com.lomiri.click Install s /home/phablet/upipe.abraham_0.1.6_arm64.click
+  com.lomiri.click Install s /home/phablet/upipe.abraham_0.1.17_arm64.click
 ```
 
 - **Bump the version for every install** (`manifest.json`, `upipe.desktop`
@@ -174,3 +185,7 @@ PlaybackStatus changed to: "playing"
 - YouTube Music has no live feed yet.
 - Downloads stay inside the app's folder; exporting them through Content Hub
   is not implemented.
+- Formats only offered as HLS/DASH playlists (often all SoundCloud formats)
+  cannot be downloaded; the dialog says so. Single-file formats are fetched
+  in 10 MB ranges, because YouTube cuts off one long request.
+- No volume slider on Ubuntu Touch (see §2.7).

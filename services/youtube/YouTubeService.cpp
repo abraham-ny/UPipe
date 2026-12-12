@@ -65,6 +65,7 @@ bool YouTubeService::parseSearch(const QByteArray& payload, QList<SearchResult>&
             ? QStringLiteral("https://www.youtube.com/watch?v=") + id
             : entryUrl);
         result.thumbnailUrl = QUrl(upipe::parse::ytDlpThumbnail(entry));
+        result.durationSeconds = static_cast<int>(entry.value(QStringLiteral("duration")).toDouble());
         results.append(result);
     };
 
@@ -135,6 +136,7 @@ bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
         const bool sizeIsApproximate = exactSize <= 0 && approximateSize > 0;
         const qint64 sizeBytes = sizeIsApproximate ? approximateSize : exactSize;
         const QString extension = format.value(QStringLiteral("ext")).toString();
+        const QString protocol = format.value(QStringLiteral("protocol")).toString();
         if (videoCodec == QStringLiteral("none") && !audioCodec.isEmpty() && audioCodec != QStringLiteral("none")) {
             AudioStream stream;
             stream.id = format.value(QStringLiteral("format_id")).toString();
@@ -145,6 +147,7 @@ bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
             stream.codec = audioCodec;
             stream.extension = extension;
             stream.url = url;
+            stream.protocol = protocol;
             stream.bitrate = format.value(QStringLiteral("abr")).toInt();
             stream.sizeBytes = sizeBytes;
             stream.sizeIsApproximate = sizeIsApproximate;
@@ -161,6 +164,7 @@ bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
             stream.audioCodec = audioCodec;
             stream.extension = extension;
             stream.url = url;
+            stream.protocol = protocol;
             stream.width = format.value(QStringLiteral("width")).toInt();
             stream.height = format.value(QStringLiteral("height")).toInt();
             stream.fps = format.value(QStringLiteral("fps")).toInt();

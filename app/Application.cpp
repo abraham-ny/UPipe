@@ -1,6 +1,8 @@
 #include "Application.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -52,7 +54,7 @@ UPipeApplication::~UPipeApplication()
 UPipeApplication::UPipeApplication(QObject* parent)
     : QObject(parent)
     , m_appName(QStringLiteral("UPipe"))
-    , m_version(QStringLiteral("0.1.6"))
+    , m_version(QStringLiteral("0.1.17"))
     , m_status(QStringLiteral("Ready"))
 {
     initializeServices();
@@ -214,6 +216,7 @@ QVariantList UPipeApplication::search(const QString& serviceId, const QString& q
             map.insert(QStringLiteral("type"), result.type);
             map.insert(QStringLiteral("url"), result.url.toString());
             map.insert(QStringLiteral("thumbnailUrl"), result.thumbnailUrl.toString());
+            map.insert(QStringLiteral("durationSeconds"), result.durationSeconds);
             results.append(map);
         }
         if (!results.isEmpty()) {
@@ -246,6 +249,7 @@ QVariantList UPipeApplication::search(const QString& serviceId, const QString& q
         map.insert(QStringLiteral("type"), result.type);
         map.insert(QStringLiteral("url"), result.url.toString());
         map.insert(QStringLiteral("thumbnailUrl"), result.thumbnailUrl.toString());
+        map.insert(QStringLiteral("durationSeconds"), result.durationSeconds);
         results.append(map);
     }
 
@@ -293,6 +297,7 @@ QVariantMap UPipeApplication::extractVideo(const QString& serviceId, const QStri
             map.insert(QStringLiteral("mimeType"), stream.mimeType);
             map.insert(QStringLiteral("codec"), stream.codec);
             map.insert(QStringLiteral("extension"), stream.extension);
+            map.insert(QStringLiteral("protocol"), stream.protocol);
             map.insert(QStringLiteral("url"), stream.url);
             map.insert(QStringLiteral("bitrate"), stream.bitrate);
             map.insert(QStringLiteral("sizeBytes"), stream.sizeBytes);
@@ -311,6 +316,7 @@ QVariantMap UPipeApplication::extractVideo(const QString& serviceId, const QStri
             map.insert(QStringLiteral("videoCodec"), stream.videoCodec);
             map.insert(QStringLiteral("audioCodec"), stream.audioCodec);
             map.insert(QStringLiteral("extension"), stream.extension);
+            map.insert(QStringLiteral("protocol"), stream.protocol);
             map.insert(QStringLiteral("url"), stream.url);
             map.insert(QStringLiteral("width"), stream.width);
             map.insert(QStringLiteral("height"), stream.height);
@@ -430,6 +436,74 @@ void UPipeApplication::pausePlayback()
     emit playbackStateChanged();
 }
 
+QVariantList UPipeApplication::downloadedFiles() const
+{
+    QVariantList files;
+    const QDir folder(DownloadManager::defaultDirectory());
+    const QFileInfoList entries = folder.entryInfoList(QDir::Files | QDir::NoDotAndDotDot, QDir::Time);
+    for (const QFileInfo& entry : entries) {
+        // Skip files still being written by an active download.
+        bool inProgress = false;
+        for (const QVariant& task : m_downloadManager.taskList()) {
+            const QVariantMap map = task.toMap();
+            if (map.value(QStringLiteral("savePath")).toString() == entry.absoluteFilePath()
+                && map.value(QStringLiteral("state")).toString() != QStringLiteral("finished")) {
+                inProgress = true;
+                break;
+            }
+        }
+        if (inProgress) {
+            continue;
+        }
+        QVariantMap item;
+        item.insert(QStringLiteral("name"), entry.fileName());
+        item.insert(QStringLiteral("path"), entry.absoluteFilePath());
+        item.insert(QStringLiteral("sizeBytes"), entry.size());
+        item.insert(QStringLiteral("modified"), entry.lastModified());
+        files.append(item);
+    }
+    return files;
+}
+
+bool UPipeApplication::playLocalFile(const QString& path)
+{
+    if (!QFileInfo::exists(path)) {
+        m_status = QStringLiteral("File not found");
+        emit statusChanged();
+        return false;
+    }
+    cancelPendingPlayback();
+    m_playbackEngine.stop();
+    m_playbackEngine.setSource(QUrl::fromLocalFile(path).toString());
+    m_playbackEngine.play();
+    m_status = QStringLiteral("Playing ") + QFileInfo(path).fileName();
+    emit statusChanged();
+    emit playbackSourceChanged();
+    emit playbackStateChanged();
+    return true;
+}
+
+bool UPipeApplication::deleteDownloadedFile(const QString& path)
+{
+    const QString folder = QDir(DownloadManager::defaultDirectory()).canonicalPath();
+    const QFileInfo file(path);
+    if (folder.isEmpty() || file.canonicalPath() != folder || !file.isFile()) {
+        return false;
+    }
+    return QFile::remove(file.canonicalFilePath());
+}
+
+void UPipeApplication::cancelPendingPlayback()
+{
+    ++m_playRequestId;
+    if (m_workInProgress) {
+        m_workInProgress = false;
+        emit workInProgressChanged();
+        m_status = QStringLiteral("Stopped");
+        emit statusChanged();
+    }
+}
+
 void UPipeApplication::stopPlayback()
 {
     m_playbackEngine.stop();
@@ -536,7 +610,8 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
     m_status = QStringLiteral("Loading ") + serviceId + QStringLiteral(" feed...");
     emit statusChanged();
 
-    std::thread([this, serviceId, query]() {
+    const int request = ++m_searchRequestId;
+    std::thread([this, serviceId, query, request]() {
         QVariantList results;
         QString resultStatus;
 
@@ -554,6 +629,7 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
                     map.insert(QStringLiteral("type"), result.type);
                     map.insert(QStringLiteral("url"), result.url.toString());
                     map.insert(QStringLiteral("thumbnailUrl"), result.thumbnailUrl.toString());
+                    map.insert(QStringLiteral("durationSeconds"), result.durationSeconds);
                     results.append(map);
                 }
             }
@@ -589,7 +665,10 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
             }
         }
 
-        QMetaObject::invokeMethod(this, [this, serviceId, query, results, resultStatus]() {
+        QMetaObject::invokeMethod(this, [this, serviceId, query, results, resultStatus, request]() {
+            if (request != m_searchRequestId) {
+                return; // a newer search replaced this one
+            }
             m_feedResults = results;
             m_workInProgress = false;
             emit feedResultsChanged();
@@ -613,9 +692,13 @@ void UPipeApplication::extractVideoAsync(const QString& serviceId, const QString
     emit statusChanged();
 
     const QString extractionTarget = mediaUrl.isEmpty() ? mediaId : mediaUrl;
-    std::thread([this, serviceId, extractionTarget]() {
+    const int request = ++m_extractRequestId;
+    std::thread([this, serviceId, extractionTarget, request]() {
         QVariantMap video = extractVideo(serviceId, extractionTarget);
-        QMetaObject::invokeMethod(this, [this, video]() {
+        QMetaObject::invokeMethod(this, [this, video, request]() {
+            if (request != m_extractRequestId) {
+                return; // formats of a media the user no longer has selected
+            }
             m_extractedVideo = video;
             m_workInProgress = false;
             emit extractedVideoChanged();
@@ -640,9 +723,14 @@ void UPipeApplication::playMediaAsync(const QString& serviceId, const QString& m
     emit statusChanged();
 
     const QString extractionTarget = mediaUrl.isEmpty() ? mediaId : mediaUrl;
-    std::thread([this, serviceId, mediaId, extractionTarget]() {
+    const int request = ++m_playRequestId;
+    ++m_extractRequestId; // this extraction also provides the download formats
+    std::thread([this, serviceId, mediaId, extractionTarget, request]() {
         QVariantMap video = extractVideo(serviceId, extractionTarget);
-        QMetaObject::invokeMethod(this, [this, video, serviceId, mediaId]() {
+        QMetaObject::invokeMethod(this, [this, video, serviceId, mediaId, request]() {
+            if (request != m_playRequestId) {
+                return; // the user picked another media or pressed Stop meanwhile
+            }
             m_extractedVideo = video;
             m_workInProgress = false;
             emit extractedVideoChanged();

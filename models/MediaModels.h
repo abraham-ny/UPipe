@@ -24,6 +24,8 @@ struct AudioStream
     QString codec;
     QString extension;
     QString url;
+    // yt-dlp protocol, e.g. "https" (one file) or "m3u8_native" (HLS playlist).
+    QString protocol;
     int bitrate = 0;
     qint64 sizeBytes = 0;
     bool sizeIsApproximate = false;
@@ -39,6 +41,8 @@ struct VideoStream
     QString audioCodec;
     QString extension;
     QString url;
+    // yt-dlp protocol, e.g. "https" (one file) or "m3u8_native" (HLS playlist).
+    QString protocol;
     int width = 0;
     int height = 0;
     int bitrate = 0;
@@ -70,6 +74,7 @@ struct SearchResult
     QString type;
     QUrl url;
     QUrl thumbnailUrl;
+    int durationSeconds = 0;
 };
 
 struct Channel
@@ -102,4 +107,7 @@ struct DownloadTask
     bool paused = false;
     qint64 totalBytes = 0;
     qint64 downloadedBytes = 0;
+    // "downloading", "paused", "finished" or "failed".
+    QString state;
+    QString error;
 };

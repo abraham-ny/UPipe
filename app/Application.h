@@ -57,6 +57,13 @@ public:
 
     bool openDatabase(const QString& databasePath = QString());
     Q_INVOKABLE bool setSetting(const QString& key, const QVariant& value);
+    // Drops the result of a playback request that is still loading.
+    Q_INVOKABLE void cancelPendingPlayback();
+    // Files in the downloads folder: name, path, sizeBytes, modified.
+    Q_INVOKABLE QVariantList downloadedFiles() const;
+    Q_INVOKABLE bool playLocalFile(const QString& path);
+    // Deletes a file, but only one inside the downloads folder.
+    Q_INVOKABLE bool deleteDownloadedFile(const QString& path);
     Q_INVOKABLE QVariant getSetting(const QString& key, const QVariant& defaultValue = QVariant()) const;
     Q_INVOKABLE bool saveSearch(const QString& query, const QString& serviceId = QStringLiteral("soundcloud"));
     bool supportsSearch(const QString& serviceId) const;
@@ -126,6 +133,13 @@ private:
     YouTubeService m_youTubeService;
     YouTubeMusicService m_youTubeMusicService;
     std::atomic<bool> m_workInProgress{false};
+    // Background jobs take seconds (yt-dlp). Each request gets a number; a
+    // finished job whose number is no longer the latest is discarded, so a
+    // slow earlier request cannot replace what the user picked later.
+    // Only touched on the GUI thread.
+    int m_playRequestId = 0;
+    int m_extractRequestId = 0;
+    int m_searchRequestId = 0;
     QVariantMap m_extractedVideo;
     int m_playbackPosition = 0;
     QVariantList m_feedResults;

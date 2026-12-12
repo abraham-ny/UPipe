@@ -60,6 +60,8 @@ ApplicationWindow {
             return
 
         selectedWatchMediaId = selectedResult.id
+        loadedMediaId = selectedResult.id
+        loadedTitle = selectedResult.title || ""
         activeView = 6
         upipeApp.playMediaAsync(selectedService, selectedResult.id, selectedResult.url)
     }
@@ -102,6 +104,222 @@ ApplicationWindow {
         return details.length > 0 ? details.join(" · ") : "Media stream"
     }
 
+    // Ubuntu Touch's media plugin can always seek but never emits
+    // seekableChanged, so MediaPlayer.seekable stays at its initial false.
+    // A known duration is the reliable sign that seeking is possible.
+    readonly property bool canSeek: mediaPlayer.duration > 0
+        && mediaPlayer.source.toString().length > 0
+
+    // Prominent action button in the service's accent colour: filled for the
+    // main action, outlined for secondary ones. "glyph" is a symbol shown
+    // before the label.
+    component AccentButton: Button {
+        id: accentButton
+        property string glyph: ""
+        property bool primary: true
+        property color fillColor: serviceAccent
+        property color labelColor: "#ffffff"
+        implicitHeight: 48
+        font.pixelSize: 16
+        font.bold: true
+        contentItem: Text {
+            text: (accentButton.glyph.length > 0 ? accentButton.glyph + "  " : "") + accentButton.text
+            font: accentButton.font
+            color: accentButton.primary ? accentButton.labelColor : serviceAccent
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        background: Rectangle {
+            radius: height / 2
+            opacity: accentButton.enabled ? 1.0 : 0.4
+            color: accentButton.primary
+                ? (accentButton.down ? Qt.darker(accentButton.fillColor, 1.25) : accentButton.fillColor)
+                : (accentButton.down ? serviceAccentSoft : surfaceBackground)
+            border.width: accentButton.primary ? 0 : 2
+            border.color: serviceAccent
+        }
+    }
+
+    // While media-hub is seeking it briefly reports a garbage position
+    // (e.g. -140462611) and sometimes the old position or 0. Keep the last
+    // plausible one, and right after a seek accept only positions near the
+    // target, so the slider goes straight there.
+    property real lastPosition: 0
+    property real pendingSeek: -1
+
+    function seekTo(target) {
+        // The plugin treats a seek to exactly the duration as "finished".
+        const latest = Math.max(0, mediaPlayer.duration - 500)
+        const clamped = Math.round(Math.max(0, Math.min(latest, target)))
+        lastPosition = clamped
+        pendingSeek = clamped
+        seekSettle.restart()
+        mediaPlayer.seek(clamped)
+    }
+
+    Timer {
+        id: seekSettle
+        interval: 3000
+        onTriggered: pendingSeek = -1
+    }
+
+    function formatBytes(bytes) {
+        let size = Number(bytes || 0)
+        const units = ["B", "KB", "MB", "GB"]
+        let unitIndex = 0
+        while (size >= 1024 && unitIndex < units.length - 1) {
+            size /= 1024
+            ++unitIndex
+        }
+        return size.toFixed(unitIndex === 0 ? 0 : 1) + " " + units[unitIndex]
+    }
+
+    function downloadStateText(task) {
+        if (task.state === "finished")
+            return "Done - " + formatBytes(task.downloadedBytes)
+        if (task.state === "failed")
+            return "Failed: " + (task.error || "unknown error")
+        const amount = formatBytes(task.downloadedBytes)
+            + ((task.totalBytes || 0) > 0 ? " of " + formatBytes(task.totalBytes) : "")
+        return (task.state === "paused" ? "Paused - " : "Downloading - ") + amount
+    }
+
+    // Which media is loaded in the player (feed id or local file path).
+    property string loadedMediaId: ""
+    property string loadedTitle: ""
+    // Something is loaded in the player (playing, paused or loading).
+    readonly property bool playerBusy: loadedMediaId.length > 0
+        && (mediaPlayer.playbackState !== MediaPlayer.StoppedState || upipeApp.workInProgress)
+
+    function nowPlayingText() {
+        const time = mediaPlayer.duration > 0
+            ? " \u00b7 " + formatPlaybackTime(lastPosition) + " / " + formatPlaybackTime(mediaPlayer.duration)
+            : ""
+        const verb = mediaPlayer.playbackState === MediaPlayer.PausedState ? "Paused: " : "Now playing: "
+        return verb + loadedTitle + time
+    }
+    readonly property bool selectedIsLoaded: selectedResult !== null
+        && loadedMediaId.length > 0 && selectedResult.id === loadedMediaId
+
+    function selectionTimeText() {
+        if (!selectedResult)
+            return ""
+        if (selectedIsLoaded && mediaPlayer.duration > 0) {
+            const playing = mediaPlayer.playbackState === MediaPlayer.PlayingState
+            return (playing ? "\u25b6 Playing " : "\u275a\u275a Paused ")
+                + formatPlaybackTime(lastPosition) + " / " + formatPlaybackTime(mediaPlayer.duration)
+        }
+        if (selectedIsLoaded && upipeApp.workInProgress)
+            return "Loading\u2026"
+        const seconds = selectedResult.durationSeconds || 0
+        return seconds > 0 ? "Duration " + formatPlaybackTime(seconds * 1000) : ""
+    }
+
+    // Media id -> download file name, to show a video's download state.
+    property var downloadFileByMedia: ({})
+    readonly property var selectedDownload: {
+        if (!selectedResult)
+            return null
+        const fileName = downloadFileByMedia[selectedResult.id]
+        if (!fileName)
+            return null
+        const tasks = upipeApp.downloadTasks
+        for (let i = tasks.length - 1; i >= 0; --i) {
+            if (tasks[i].title === fileName)
+                return tasks[i]
+        }
+        return null
+    }
+
+    function downloadBadgeText(task) {
+        if (task.state === "finished")
+            return "\u2713 Downloaded \u2013 " + formatBytes(task.downloadedBytes)
+        if (task.state === "failed")
+            return "\u26a0 Download failed: " + (task.error || "unknown error")
+        if (task.state === "paused")
+            return "\u275a\u275a Download paused \u2013 " + task.progress + "%"
+        return "\u2193 Downloading \u2013 " + ((task.totalBytes || 0) > 0
+            ? task.progress + "% of " + formatBytes(task.totalBytes)
+            : formatBytes(task.downloadedBytes))
+    }
+
+    // Download tasks that are not finished yet.
+    readonly property var runningDownloads: upipeApp.downloadTasks.filter(function(task) {
+        return task.state !== "finished"
+    })
+    property var savedFiles: []
+    // Short notice after a download ends ("Saved ..." / "Failed ...").
+    property string downloadNotice: ""
+    property bool downloadNoticeFailed: false
+    property var announcedDownloads: ({})
+
+    function checkFinishedDownloads() {
+        const tasks = upipeApp.downloadTasks
+        for (let i = 0; i < tasks.length; ++i) {
+            const task = tasks[i]
+            if ((task.state === "finished" || task.state === "failed") && !announcedDownloads[task.id + task.state]) {
+                announcedDownloads[task.id + task.state] = true
+                downloadNoticeFailed = task.state === "failed"
+                downloadNotice = (downloadNoticeFailed ? "\u26a0  Download failed: " : "\u2713  Saved ") + task.title
+                downloadNoticeTimer.restart()
+                showToast(downloadNotice)
+            }
+        }
+    }
+
+    Timer {
+        id: downloadNoticeTimer
+        interval: 6000
+        onTriggered: downloadNotice = ""
+    }
+
+    function refreshSavedFiles() {
+        savedFiles = upipeApp.downloadedFiles()
+    }
+
+    function playSavedFile(file) {
+        const title = file.name.replace(/\.[^.]+$/, "")
+        selectedResult = { id: file.path, title: title, author: "Downloaded file", type: "video",
+                           url: "", thumbnailUrl: "" }
+        selectedWatchMediaId = ""
+        loadedMediaId = file.path
+        loadedTitle = title
+        activeView = 6
+        upipeApp.playLocalFile(file.path)
+    }
+
+    // Download progress changes many times a second; list the folder at most
+    // once a second, and only while the Downloads page is open.
+    Timer {
+        id: savedFilesRefresh
+        interval: 1000
+        onTriggered: refreshSavedFiles()
+    }
+    onActiveViewChanged: if (activeView === 1) refreshSavedFiles()
+
+    function downloadsSummary() {
+        const tasks = runningDownloads
+        if (tasks.length === 0)
+            return "No downloads"
+        let running = 0
+        let done = 0
+        for (let i = 0; i < tasks.length; ++i) {
+            if (tasks[i].state === "finished")
+                ++done
+            else if (tasks[i].state === "downloading" || tasks[i].state === "paused")
+                ++running
+        }
+        const parts = []
+        if (running > 0)
+            parts.push(running + " in progress")
+        if (done > 0)
+            parts.push(done + " done")
+        if (tasks.length - running - done > 0)
+            parts.push((tasks.length - running - done) + " failed")
+        return parts.join(", ")
+    }
+
     function refreshDownloadFormats() {
         const formats = []
         const video = upipeApp.extractedVideo
@@ -135,8 +353,18 @@ ApplicationWindow {
             return ""
         }
 
+        // HLS/DASH formats are playlists of many small segments; saving the URL
+        // only stores the playlist text, so they cannot be downloaded here.
+        function isSingleFile(stream) {
+            const protocol = stream.protocol || ""
+            return protocol.length === 0
+                || ((protocol === "http" || protocol === "https"))
+        }
+
         for (let i = 0; i < audioStreams.length; ++i) {
             const stream = audioStreams[i]
+            if (!isSingleFile(stream))
+                continue
             const extension = streamExtension(stream, true)
             const parts = ["Audio only"]
             if (stream.codec)
@@ -154,11 +382,13 @@ ApplicationWindow {
         }
         for (let i = 0; i < videoStreams.length; ++i) {
             const stream = videoStreams[i]
+            if (!isSingleFile(stream))
+                continue
             const extension = streamExtension(stream, false)
             const codec = stream.audioCodec && stream.audioCodec !== "none"
                 ? stream.videoCodec + "+" + stream.audioCodec
                 : stream.videoCodec
-            const parts = [stream.hasAudio ? "Muxed video + audio" : "Video only (no audio)"]
+            const parts = [stream.hasAudio ? "Mixed video + audio" : "Video only (no audio)"]
             if (stream.width > 0 && stream.height > 0)
                 parts.push(stream.width + "x" + stream.height)
             else if (stream.height > 0)
@@ -462,14 +692,15 @@ ApplicationWindow {
                         anchors.leftMargin: root.width < 520 ? 12 : 24
                         anchors.rightMargin: root.width < 520 ? 12 : 24
                         topMargin: 12
-                        bottomMargin: 12
+                        // Room for the floating Play / Download buttons.
+                        bottomMargin: selectedResult !== null ? selectionCard.height + 20 : 12
                         spacing: 8
                         clip: true
                         model: upipeApp.feedResults
 
                         delegate: ItemDelegate {
                             width: ListView.view.width
-                            height: root.width < 520 ? 82 : 74
+                            height: root.width < 520 ? 92 : 80
                             onClicked: selectedResult = modelData
 
                             contentItem: RowLayout {
@@ -490,6 +721,46 @@ ApplicationWindow {
                                         asynchronous: true
                                         cache: true
                                         visible: status === Image.Ready
+                                    }
+
+                                    // Marks the media currently in the player.
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        height: nowPlayingBadge.implicitHeight + 4
+                                        visible: playerBusy && modelData.id === loadedMediaId
+                                        color: serviceAccent
+                                        z: 2
+                                        Text {
+                                            id: nowPlayingBadge
+                                            anchors.centerIn: parent
+                                            text: mediaPlayer.playbackState === MediaPlayer.PausedState ? "\u275a\u275a PAUSED" : "\u25b6 NOW PLAYING"
+                                            color: "#ffffff"
+                                            font.pixelSize: 9
+                                            font.bold: true
+                                        }
+                                    }
+
+                                    // Duration badge, like on video sites.
+                                    Rectangle {
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        anchors.margins: 3
+                                        visible: (modelData.durationSeconds || 0) > 0
+                                        width: durationBadge.implicitWidth + 8
+                                        height: durationBadge.implicitHeight + 2
+                                        radius: 4
+                                        color: "#cc000000"
+                                        z: 2
+                                        Text {
+                                            id: durationBadge
+                                            anchors.centerIn: parent
+                                            text: formatPlaybackTime((modelData.durationSeconds || 0) * 1000)
+                                            color: "#ffffff"
+                                            font.pixelSize: 11
+                                            font.bold: true
+                                        }
                                     }
 
                                     Text {
@@ -513,7 +784,8 @@ ApplicationWindow {
                                         font.pixelSize: root.width < 520 ? 14 : 16
                                         font.bold: true
                                         elide: Text.ElideRight
-                                        wrapMode: Text.NoWrap
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
                                     }
                                     Text {
                                         Layout.fillWidth: true
@@ -527,7 +799,19 @@ ApplicationWindow {
                             background: Rectangle {
                                 radius: 8
                                 color: selectedResult === modelData ? serviceAccentSoft : surfaceBackground
+                                border.width: selectedResult === modelData ? 3 : 1
                                 border.color: selectedResult === modelData ? serviceAccent : (isDarkTheme ? "#334155" : "#dde6e1")
+                                // Accent stripe on the selected result.
+                                Rectangle {
+                                    visible: selectedResult === modelData
+                                    width: 6
+                                    radius: 3
+                                    color: serviceAccent
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    anchors.margins: 3
+                                }
                             }
                         }
 
@@ -542,25 +826,162 @@ ApplicationWindow {
                         }
                     }
 
-                    RowLayout {
+                    // Shows which video Play will open, with its actions.
+                    Rectangle {
+                        id: selectionCard
                         anchors.bottom: parent.bottom
                         anchors.left: parent.left
                         anchors.right: parent.right
-                        anchors.bottomMargin: 12
-                        anchors.leftMargin: root.width < 520 ? 12 : 24
-                        anchors.rightMargin: root.width < 520 ? 12 : 24
-                        spacing: 10
+                        anchors.bottomMargin: 10
+                        anchors.leftMargin: root.width < 520 ? 8 : 20
+                        anchors.rightMargin: root.width < 520 ? 8 : 20
+                        height: selectionColumn.implicitHeight + 20
+                        radius: 14
                         visible: selectedResult !== null
+                        color: surfaceBackground
+                        border.width: 2
+                        border.color: serviceAccent
 
-                        Button {
-                            Layout.fillWidth: true
-                            text: "Play"
-                            onClicked: playSelected()
-                        }
-                        Button {
-                            Layout.fillWidth: true
-                            text: "Download"
-                            onClicked: downloadSelected()
+                        ColumnLayout {
+                            id: selectionColumn
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Rectangle {
+                                    Layout.preferredWidth: 112
+                                    Layout.preferredHeight: 63
+                                    radius: 8
+                                    color: "#111827"
+                                    clip: true
+                                    Image {
+                                        anchors.fill: parent
+                                        source: selectedResult && selectedResult.thumbnailUrl ? selectedResult.thumbnailUrl : ""
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                    }
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        text: "SELECTED"
+                                        color: serviceAccent
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        font.letterSpacing: 1
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: selectedResult ? selectedResult.title : ""
+                                        color: primaryText
+                                        font.bold: true
+                                        font.pixelSize: 15
+                                        wrapMode: Text.Wrap
+                                        maximumLineCount: 2
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: selectedResult ? (selectedResult.author || selectedResult.type || "") : ""
+                                        color: secondaryText
+                                        font.pixelSize: 12
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: selectionTimeText()
+                                        visible: text.length > 0
+                                        color: selectedIsLoaded ? serviceAccent : secondaryText
+                                        font.pixelSize: 12
+                                        font.bold: selectedIsLoaded
+                                    }
+                                }
+                            }
+
+                            // Another media is still loaded: say so, so it is clear
+                            // that Play switches.
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 30
+                                radius: 6
+                                visible: playerBusy && !selectedIsLoaded
+                                color: isDarkTheme ? "#334155" : "#e2e8f0"
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: nowPlayingText()
+                                        color: primaryText
+                                        font.pixelSize: 12
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        text: "Player \u203a"
+                                        color: serviceAccent
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                    }
+                                }
+                                MouseArea { anchors.fill: parent; onClicked: activeView = 6 }
+                            }
+
+                            // Download state of this video.
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 30
+                                radius: 6
+                                visible: selectedDownload !== null
+                                color: selectedDownload && selectedDownload.state === "failed" ? "#fee2e2" : serviceAccentSoft
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: selectedDownload ? downloadBadgeText(selectedDownload) : ""
+                                        color: selectedDownload && selectedDownload.state === "failed" ? "#b91c1c" : primaryText
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        text: "Downloads \u203a"
+                                        color: serviceAccent
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                    }
+                                }
+                                MouseArea { anchors.fill: parent; onClicked: activeView = 1 }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                AccentButton {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 3
+                                    implicitHeight: 50
+                                    glyph: "\u25b6"
+                                    text: selectedIsLoaded ? "Open player"
+                                        : (playerBusy ? "Play this instead" : "Play")
+                                    onClicked: selectedIsLoaded ? activeView = 6 : playSelected()
+                                }
+                                AccentButton {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 2
+                                    implicitHeight: 50
+                                    primary: false
+                                    glyph: selectedDownload && selectedDownload.state === "finished" ? "\u2713" : "\u2193"
+                                    text: selectedDownload && selectedDownload.state === "finished" ? "Saved" : "Download"
+                                    onClicked: downloadSelected()
+                                }
+                            }
                         }
                     }
                 }
@@ -571,54 +992,120 @@ ApplicationWindow {
                         anchors.margins: 16
                         spacing: 8
 
-                        RowLayout {
+                        Text {
                             Layout.fillWidth: true
-                            Text {
-                                Layout.fillWidth: true
-                                text: upipeApp.pendingDownloadCount + " downloads queued"
-                                font.bold: true
-                                font.pixelSize: 18
+                            visible: runningDownloads.length > 0
+                            text: downloadsSummary()
+                            color: primaryText
+                            font.bold: true
+                            font.pixelSize: 18
+                            elide: Text.ElideRight
+                        }
+
+                        // Downloads in progress, paused or failed. Finished ones
+                        // show up under "Saved files".
+                        ListView {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(contentHeight, root.height * 0.35)
+                            visible: runningDownloads.length > 0
+                            clip: true
+                            model: runningDownloads
+                            delegate: ItemDelegate {
+                                width: ListView.view.width
+                                height: 92
+                                contentItem: ColumnLayout {
+                                    spacing: 6
+                                    Text { Layout.fillWidth: true; text: modelData.title; color: primaryText; font.bold: true; elide: Text.ElideRight }
+                                    ProgressBar {
+                                        Layout.fillWidth: true
+                                        value: (modelData.progress || 0) / 100
+                                        indeterminate: modelData.state === "downloading" && (modelData.totalBytes || 0) <= 0
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: downloadStateText(modelData)
+                                            color: modelData.state === "failed" ? "#dc2626" : secondaryText
+                                            font.pixelSize: 12
+                                            elide: Text.ElideRight
+                                        }
+                                        Button {
+                                            text: modelData.state === "downloading" ? "Pause"
+                                                : (modelData.state === "failed" ? "Retry" : "Resume")
+                                            onClicked: modelData.state === "downloading"
+                                                ? upipeApp.pauseDownload(modelData.id)
+                                                : upipeApp.resumeDownload(modelData.id)
+                                        }
+                                        Button {
+                                            text: "Cancel"
+                                            onClicked: upipeApp.cancelDownload(modelData.id)
+                                        }
+                                    }
+                                }
                             }
-                            Button {
-                                text: "Clear"
-                                enabled: upipeApp.pendingDownloadCount > 0
-                                onClicked: upipeApp.clearCompletedDownloads()
-                            }
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Saved files"
+                            color: primaryText
+                            font.bold: true
+                            font.pixelSize: 18
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            visible: savedFiles.length === 0
+                            text: "Nothing downloaded yet. Pick a video in the feed and tap Download."
+                            color: secondaryText
+                            wrapMode: Text.Wrap
                         }
 
                         ListView {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
-                            model: upipeApp.downloadTasks
-                            delegate: ItemDelegate {
+                            spacing: 8
+                            model: savedFiles
+                            delegate: Rectangle {
                                 width: ListView.view.width
-                                height: 92
-                                contentItem: ColumnLayout {
-                                    spacing: 6
-                                    Text { text: modelData.title; color: primaryText; font.bold: true; elide: Text.ElideRight }
-                                    ProgressBar {
+                                height: 76
+                                radius: 8
+                                color: surfaceBackground
+                                border.color: isDarkTheme ? "#334155" : "#dde6e1"
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.margins: 10
+                                    spacing: 10
+                                    ColumnLayout {
                                         Layout.fillWidth: true
-                                        value: (modelData.progress || 0) / 100
-                                        indeterminate: modelData.active && (modelData.progress || 0) === 0
-                                    }
-                                    RowLayout {
-                                        Layout.fillWidth: true
+                                        spacing: 4
                                         Text {
                                             Layout.fillWidth: true
-                                            text: modelData.active ? "Queued/active" : (modelData.paused ? "Paused" : "Waiting")
+                                            text: modelData.name
+                                            color: primaryText
+                                            font.bold: true
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: formatBytes(modelData.sizeBytes) + " \u00b7 "
+                                                + Qt.formatDate(modelData.modified, Qt.DefaultLocaleShortDate)
                                             color: secondaryText
                                             font.pixelSize: 12
+                                            elide: Text.ElideRight
                                         }
-                                        Button {
-                                            text: modelData.paused ? "Resume" : "Pause"
-                                            onClicked: modelData.paused
-                                                ? upipeApp.resumeDownload(modelData.id)
-                                                : upipeApp.pauseDownload(modelData.id)
-                                        }
-                                        Button {
-                                            text: "Cancel"
-                                            onClicked: upipeApp.cancelDownload(modelData.id)
+                                    }
+                                    AccentButton {
+                                        glyph: "\u25b6"
+                                        text: "Play"
+                                        onClicked: playSavedFile(modelData)
+                                    }
+                                    Button {
+                                        text: "Delete"
+                                        onClicked: {
+                                            deleteDialog.file = modelData
+                                            deleteDialog.open()
                                         }
                                     }
                                 }
@@ -936,7 +1423,9 @@ ApplicationWindow {
                             elide: Text.ElideRight
                         }
                     }
-                    Button {
+                    AccentButton {
+                        primary: false
+                        glyph: "↓"
                         text: "Download"
                         enabled: selectedResult !== null
                         onClicked: downloadSelected()
@@ -972,6 +1461,41 @@ ApplicationWindow {
                         fillMode: VideoOutput.PreserveAspectFit
                     }
 
+                    // Getting a YouTube stream takes 15-20 s on a phone; say so on
+                    // the video itself instead of only in the status line.
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: "#b3000000"
+                        visible: upipeApp.workInProgress && activeView === 6
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: parent.width - 48
+                            spacing: 10
+                            BusyIndicator {
+                                Layout.alignment: Qt.AlignHCenter
+                                running: parent.parent.visible
+                                palette.dark: "#ffffff"
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                text: "Loading video…"
+                                color: "#ffffff"
+                                font.pixelSize: 18
+                                font.bold: true
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.Wrap
+                                text: "Fetching the stream usually takes 15–20 seconds."
+                                color: "#e5e7eb"
+                                font.pixelSize: 13
+                            }
+                        }
+                    }
+
                     ProgressBar {
                         anchors.left: parent.left
                         anchors.right: parent.right
@@ -986,19 +1510,24 @@ ApplicationWindow {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Text { text: formatPlaybackTime(mediaPlayer.position); color: secondaryText }
+                    Text { text: formatPlaybackTime(lastPosition); color: secondaryText }
                     Slider {
                         id: seekSlider
                         Layout.fillWidth: true
                         from: 0
                         to: Math.max(1, mediaPlayer.duration)
-                        enabled: mediaPlayer.seekable
-                        onMoved: mediaPlayer.seek(value)
+                        enabled: canSeek
+                        // Seek once on release: media-hub drops seeks that come
+                        // less than 250 ms apart, so seeking while dragging
+                        // landed at a random point of the drag.
+                        property real dragTarget: 0
+                        onMoved: dragTarget = value
+                        onPressedChanged: if (!pressed) seekTo(dragTarget)
                     }
                     Binding {
                         target: seekSlider
                         property: "value"
-                        value: mediaPlayer.position
+                        value: lastPosition
                         when: !seekSlider.pressed
                     }
                     Text { text: formatPlaybackTime(mediaPlayer.duration); color: secondaryText }
@@ -1017,40 +1546,64 @@ ApplicationWindow {
                     // Buttons share the row equally; at their natural widths four
                     // buttons are wider than a phone screen and pushed the whole
                     // player page past the right edge.
-                    Button {
+                    spacing: 8
+                    AccentButton {
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 1
-                        text: "-10s"
-                        enabled: mediaPlayer.seekable
-                        onClicked: mediaPlayer.seek(Math.max(0, mediaPlayer.position - 10000))
+                        Layout.preferredWidth: 2
+                        primary: false
+                        font.pixelSize: 14
+                        text: "−10s"
+                        enabled: canSeek
+                        onClicked: seekTo(lastPosition - 10000)
                     }
-                    Button {
+                    AccentButton {
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 1
+                        Layout.preferredWidth: 3
+                        implicitHeight: 54
+                        glyph: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "❚❚" : "▶"
                         text: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "Pause" : "Play"
                         enabled: mediaPlayer.source.toString().length > 0
                         onClicked: mediaPlayer.playbackState === MediaPlayer.PlayingState
                             ? upipeApp.pausePlayback()
                             : upipeApp.resumePlayback()
                     }
-                    Button {
+                    AccentButton {
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 1
+                        Layout.preferredWidth: 2
+                        primary: false
+                        font.pixelSize: 14
                         text: "+10s"
-                        enabled: mediaPlayer.seekable
-                        onClicked: mediaPlayer.seek(Math.min(mediaPlayer.duration, mediaPlayer.position + 10000))
+                        enabled: canSeek
+                        onClicked: seekTo(lastPosition + 10000)
                     }
-                    Button {
+                    AccentButton {
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 1
+                        Layout.preferredWidth: 2
+                        primary: false
+                        font.pixelSize: 14
+                        glyph: "■"
                         text: "Stop"
-                        enabled: mediaPlayer.source.toString().length > 0
-                        onClicked: upipeApp.stopPlayback()
+                        enabled: mediaPlayer.source.toString().length > 0 || upipeApp.workInProgress
+                        onClicked: {
+                            upipeApp.cancelPendingPlayback()
+                            upipeApp.stopPlayback()
+                        }
                     }
+                }
+
+                // Ubuntu Touch's media plugin ignores per-player volume (its
+                // setVolume drops the value) and reports 1.0 as "1%", so the
+                // slider could never work there. Point to the volume keys instead.
+                Text {
+                    Layout.fillWidth: true
+                    visible: Qt.platform.pluginName === "ubuntumirclient"
+                    text: "Volume: use the phone's volume buttons"
+                    color: secondaryText
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
+                    visible: Qt.platform.pluginName !== "ubuntumirclient"
                     Text { text: "Volume"; color: secondaryText }
                     Slider {
                         id: volumeSlider
@@ -1078,6 +1631,64 @@ ApplicationWindow {
                             : upipeApp.status)
                     color: secondaryText
                     wrapMode: Text.Wrap
+                }
+            }
+        }
+
+        // Download banner: progress of the running download, or a short
+        // "saved"/"failed" notice. Tapping it opens the Downloads page.
+        Rectangle {
+            id: downloadBanner
+            readonly property var current: runningDownloads.length > 0 ? runningDownloads[0] : null
+            readonly property bool showProgress: current !== null && current.state === "downloading"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 58
+            visible: activeView !== 1 && (showProgress || downloadNotice.length > 0)
+            color: downloadNoticeFailed && !showProgress ? "#dc2626" : primaryText
+
+            MouseArea {
+                anchors.fill: parent
+                onClicked: {
+                    downloadNotice = ""
+                    activeView = 1
+                }
+            }
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                anchors.topMargin: 8
+                anchors.bottomMargin: 8
+                spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text {
+                        Layout.fillWidth: true
+                        text: downloadBanner.showProgress
+                            ? "\u2193  Downloading " + downloadBanner.current.title
+                            : downloadNotice
+                        color: pageBackground
+                        font.bold: true
+                        font.pixelSize: 14
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        text: downloadBanner.showProgress
+                            ? ((downloadBanner.current.totalBytes || 0) > 0
+                                ? downloadBanner.current.progress + "%"
+                                : formatBytes(downloadBanner.current.downloadedBytes))
+                            : "Show \u203a"
+                        color: pageBackground
+                        font.bold: true
+                        font.pixelSize: 14
+                    }
+                }
+                ProgressBar {
+                    Layout.fillWidth: true
+                    visible: downloadBanner.showProgress
+                    value: downloadBanner.current ? (downloadBanner.current.progress || 0) / 100 : 0
+                    indeterminate: downloadBanner.current !== null && (downloadBanner.current.totalBytes || 0) <= 0
+                    palette.dark: serviceAccent
                 }
             }
         }
@@ -1141,6 +1752,27 @@ ApplicationWindow {
         id: mediaPlayer
         autoPlay: false
         volume: 0.8
+        onPositionChanged: {
+            if (position < 0 || (duration > 0 && position > duration))
+                return
+            if (pendingSeek >= 0) {
+                // Seek lands on a keyframe, possibly a few seconds early.
+                if (Math.abs(position - pendingSeek) > 5000)
+                    return
+                pendingSeek = -1
+            }
+            lastPosition = position
+        }
+        onPlaybackStateChanged: {
+            if (playbackState === MediaPlayer.StoppedState) {
+                pendingSeek = -1
+                lastPosition = 0
+            }
+        }
+        onSourceChanged: {
+            pendingSeek = -1
+            lastPosition = 0
+        }
         onError: {
             if (error !== MediaPlayer.NoError) {
                 upipeApp.status = errorString
@@ -1157,6 +1789,11 @@ ApplicationWindow {
         target: upipeApp
         function onExtractedVideoChanged() { refreshDownloadFormats() }
         function onFeedResultsChanged() { searchResults = upipeApp.feedResults }
+        function onPendingDownloadCountChanged() {
+            checkFinishedDownloads()
+            if (activeView === 1 && !savedFilesRefresh.running)
+                savedFilesRefresh.start()
+        }
         function onPlaybackSourceChanged() {
             mediaPlayer.stop()
             mediaPlayer.source = upipeApp.playbackSource
@@ -1182,6 +1819,71 @@ ApplicationWindow {
         }
     }
 
+    // Short message near the top of the screen.
+    function showToast(message) {
+        toastText.text = message
+        toast.opacity = 1
+        toastTimer.restart()
+    }
+
+    Rectangle {
+        id: toast
+        parent: Overlay.overlay
+        z: 1000
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 70
+        width: Math.min(root.width - 32, toastText.implicitWidth + 32)
+        height: toastText.implicitHeight + 22
+        radius: height / 2
+        color: isDarkTheme ? "#f8fafc" : "#172126"
+        opacity: 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: 250 } }
+        Text {
+            id: toastText
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, root.width - 64)
+            color: isDarkTheme ? "#172126" : "#ffffff"
+            font.pixelSize: 14
+            font.bold: true
+            elide: Text.ElideRight
+        }
+        MouseArea {
+            anchors.fill: parent
+            onClicked: {
+                toast.opacity = 0
+                activeView = 1
+            }
+        }
+    }
+    Timer {
+        id: toastTimer
+        interval: 3000
+        onTriggered: toast.opacity = 0
+    }
+
+    Dialog {
+        id: deleteDialog
+        property var file: null
+        anchors.centerIn: parent
+        width: Math.min(root.width - 24, 520)
+        modal: true
+        title: "Delete file?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        background: Rectangle { radius: 12; color: isTrueBlack ? "#000000" : surfaceBackground; border.color: isDarkTheme ? "#334155" : "#d7dfdb" }
+        Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: primaryText
+            text: (deleteDialog.file ? deleteDialog.file.name : "") + "\n\nThe file is removed from the phone. This cannot be undone."
+        }
+        onAccepted: {
+            if (file && upipeApp.deleteDownloadedFile(file.path))
+                upipeApp.status = "Deleted " + file.name
+            refreshSavedFiles()
+        }
+    }
+
     Dialog {
         id: downloadDialog
         anchors.centerIn: parent
@@ -1195,7 +1897,16 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 10
 
-            Text { Layout.fillWidth: true; text: upipeApp.workInProgress ? "Extracting available formats..." : (downloadFormats.length > 0 ? "Choose format" : upipeApp.status); color: secondaryText }
+            Text {
+                Layout.fillWidth: true
+                text: upipeApp.workInProgress
+                    ? "Extracting available formats..."
+                    : (downloadFormats.length > 0
+                        ? "Choose format"
+                        : "No downloadable format: this media is only offered as a stream playlist.")
+                color: secondaryText
+                wrapMode: Text.Wrap
+            }
             ProgressBar { Layout.fillWidth: true; visible: upipeApp.workInProgress; indeterminate: true }
 
             ComboBox {
@@ -1237,7 +1948,7 @@ ApplicationWindow {
                 }
             }
 
-            Text { Layout.fillWidth: true; text: "Ubuntu Touch downloads use the app download queue. Thread count may depend on platform support."; color: secondaryText; wrapMode: Text.Wrap }
+            Text { Layout.fillWidth: true; text: "Files are saved in UPipe's own Downloads folder. Progress is shown on the Downloads page."; color: secondaryText; wrapMode: Text.Wrap }
         }
 
         footer: DialogButtonBox {
@@ -1261,8 +1972,17 @@ ApplicationWindow {
                             fileName = "UPipe download"
                         if (!fileName.toLowerCase().endsWith(suffix.toLowerCase()))
                             fileName += suffix
-                        upipeApp.downloadUrl(format.url, fileName)
-                        upipeApp.status = "Queued " + fileName
+                        if (upipeApp.downloadUrl(format.url, fileName)) {
+                            if (selectedResult) {
+                                const files = Object.assign({}, downloadFileByMedia)
+                                files[selectedResult.id] = fileName
+                                downloadFileByMedia = files
+                            }
+                            showToast("\u2193 Download started: " + fileName)
+                            upipeApp.status = "Downloading " + fileName
+                        } else {
+                            showToast("\u26a0 Could not start the download")
+                        }
                     }
                     downloadDialog.close()
                 }

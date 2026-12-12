@@ -38,7 +38,7 @@ int main(int argc, char* argv[])
     // click package, so use the package name and no organization.
     app.setApplicationName(QStringLiteral("upipe.abraham"));
     app.setApplicationDisplayName(QStringLiteral("UPipe"));
-    app.setApplicationVersion(QStringLiteral("0.1.6"));
+    app.setApplicationVersion(QStringLiteral("0.1.17"));
 
     UPipeApplication upipeApplication;
 
