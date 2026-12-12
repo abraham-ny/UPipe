@@ -17,6 +17,7 @@ class DatabaseManagerTest : public QObject
 private slots:
     void settingsAndHistoryRoundTrip();
     void appSettingsAndSearchHistoryIntegration();
+    void appHonorsHistoryPreferences();
     void appServiceCatalogIntegration();
     void appSearchPipelineIntegration();
     void appSearchFailsClearlyWhenNetworkFails();
@@ -63,6 +64,30 @@ void DatabaseManagerTest::appSettingsAndSearchHistoryIntegration()
 
     QVERIFY(app.saveSearch(QStringLiteral("cats"), QStringLiteral("soundcloud")));
     QVERIFY(app.recentSearches().contains(QStringLiteral("cats")));
+}
+
+void DatabaseManagerTest::appHonorsHistoryPreferences()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    UPipeApplication app;
+    QVERIFY(app.openDatabase(tempDir.path() + QStringLiteral("/upipe.db")));
+    QVERIFY(app.setSetting(QStringLiteral("saveSearchHistory"), QStringLiteral("false")));
+    QVERIFY(app.setSetting(QStringLiteral("saveWatchHistory"), QStringLiteral("false")));
+
+    QVERIFY(!app.saveSearch(QStringLiteral("private query"), QStringLiteral("youtube")));
+    QVERIFY(app.recentSearches().isEmpty());
+    QVERIFY(!app.saveWatchPosition(QStringLiteral("youtube"), QStringLiteral("video-1"), QStringLiteral("Private video"), 37));
+    QVERIFY(app.watchHistory().isEmpty());
+    QCOMPARE(app.playbackPosition(), 37);
+
+    QVERIFY(app.setSetting(QStringLiteral("saveSearchHistory"), QStringLiteral("true")));
+    QVERIFY(app.setSetting(QStringLiteral("saveWatchHistory"), QStringLiteral("true")));
+    QVERIFY(app.saveSearch(QStringLiteral("saved query"), QStringLiteral("youtube")));
+    QVERIFY(app.saveWatchPosition(QStringLiteral("youtube"), QStringLiteral("video-2"), QStringLiteral("Saved video"), 42));
+    QCOMPARE(app.recentSearches().size(), 1);
+    QCOMPARE(app.watchHistory().size(), 1);
 }
 
 void DatabaseManagerTest::appServiceCatalogIntegration()

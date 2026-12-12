@@ -156,6 +156,9 @@ bool UPipeApplication::saveSearch(const QString& query, const QString& serviceId
     if (query.trimmed().isEmpty()) {
         return false;
     }
+    if (!getSetting(QStringLiteral("saveSearchHistory"), true).toBool()) {
+        return false;
+    }
 
     const bool saved = m_database.addSearchHistory(query.trimmed(), serviceId);
     if (saved) {
@@ -181,7 +184,8 @@ QVariantList UPipeApplication::search(const QString& serviceId, const QString& q
         return {};
     }
 
-    if (serviceId == QStringLiteral("youtube") || serviceId == QStringLiteral("youtube_music") || serviceId == QStringLiteral("soundcloud")) {
+    if (serviceId == QStringLiteral("youtube") || serviceId == QStringLiteral("youtube_music")
+        || (serviceId == QStringLiteral("soundcloud") && endpointOverride.isEmpty())) {
         QList<SearchResult> parsedResults;
         QString errorMessage;
         bool succeeded = false;
@@ -485,6 +489,9 @@ bool UPipeApplication::saveWatchPosition(const QString& serviceId, const QString
 {
     m_playbackPosition = positionSeconds;
     emit playbackPositionChanged();
+    if (!getSetting(QStringLiteral("saveWatchHistory"), true).toBool()) {
+        return false;
+    }
     const bool saved = m_database.saveWatchHistory(serviceId, mediaId, title, positionSeconds);
     if (saved) {
         emit watchHistoryChanged();

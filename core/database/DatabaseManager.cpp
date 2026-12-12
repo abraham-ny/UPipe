@@ -31,13 +31,18 @@ void DatabaseManager::close()
 
 bool DatabaseManager::open(const QString& databasePath)
 {
-    if (m_database.isOpen()) {
-        return true;
-    }
-
     QString path = databasePath;
     if (path.isEmpty()) {
         path = QStringLiteral("./upipe.db");
+    }
+
+    const QString absolutePath = QFileInfo(path).absoluteFilePath();
+    if (m_database.isOpen()
+        && QFileInfo(m_database.databaseName()).absoluteFilePath() == absolutePath) {
+        return true;
+    }
+    if (m_database.isValid()) {
+        close();
     }
 
     const QFileInfo fileInfo(path);
