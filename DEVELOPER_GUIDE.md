@@ -8,7 +8,7 @@ step-by-step guides for common jobs.
 For using the app, see [USER_GUIDE.md](USER_GUIDE.md). The Ubuntu Touch
 build-and-install reference is in [UBUNTU_TOUCH.md](UBUNTU_TOUCH.md).
 
-Written for UPipe 0.1.21, tested on a Google Pixel 3a XL (`bonito`, arm64)
+Written for UPipe 0.1.22, tested on a Google Pixel 3a XL (`bonito`, arm64)
 with Ubuntu Touch 24.04.
 
 ---
@@ -38,7 +38,8 @@ with Ubuntu Touch 24.04.
   `ensureSchema()` with `ALTER TABLE`.
 - **The five rules that cost us the most time:**
   1. Never bind to `MediaPlayer.seekable`, `hasVideo` or `volume` on Ubuntu
-     Touch; they never update.
+     Touch; they never update. And don't trust `EndOfMedia` right after a
+     source change.
   2. Keep one `VideoOutput` alive and visible.
   3. Don't emit a change signal hundreds of times a second; the GUI freezes.
   4. Don't capture the screen with `mirscreencast` while testing; it freezes
@@ -233,6 +234,19 @@ and `--js-runtimes deno:<path>`, and applies a timeout.
    `searchResults` changes and the list rebuilds.
 4. Each result map holds `id`, `title`, `author`, `url`, `thumbnailUrl`,
    `type`, `durationSeconds`.
+5. **More results:** `searchAsync(service, query, page)` with `page > 1`
+   fetches the next page and appends only results whose `id` isn't listed
+   yet. Then `feedPageLoaded(page, added)` tells QML how many were new; 0
+   means the end.
+
+   | Service | Paging |
+   |---|---|
+   | YouTube / SoundCloud | `ytsearch<page·10>:` / `scsearch<page·10>:` with `--playlist-items <first>-<last>` |
+   | PeerTube | `start=(page−1)·20` |
+   | media.ccc.de, Bandcamp | `page=<n>` |
+
+   yt-dlp has no offset for searches, so it searches `page·10` entries and
+   prints only the last 10. Page 2 took 7 s on the Pixel 3a XL.
 
 ### 4.2 Play
 
@@ -422,7 +436,7 @@ are in [UBUNTU_TOUCH.md](UBUNTU_TOUCH.md).
 ### 7.2 media-hub, the phone's player
 
 The `aal` Qt Multimedia plugin forwards to media-hub over D-Bus. It differs
-from desktop GStreamer in seven ways:
+from desktop GStreamer in nine ways:
 
 1. **`hasVideo` never becomes true** (`videoAvailableChanged` is never
    emitted). Don't hide the `VideoOutput` based on it.
@@ -442,7 +456,16 @@ from desktop GStreamer in seven ways:
    `position` reads garbage (for example `-140462611`), and a seek to exactly
    `duration` counts as end of media. UPipe seeks once on slider release and
    keeps the last plausible position.
-7. **Volume and speed are fixed.**
+7. **A new source produces a false "end of media".** `setMedia()` calls
+   `stop()` and `playbackComplete()`, so QML sees `EndOfMedia` for the *old*
+   media as soon as the new one is set. Playlist playback took that as a
+   natural end and skipped to the next item, so the videos flipped. The
+   handler now accepts `EndOfMedia` only near the duration and not within
+   3 s of a source change (`sourceChangedAt`).
+8. **The last frame stays.** `VideoOutput` keeps showing the old video's
+   last frame until the new stream renders. While `awaitingPlayback` is
+   set, an opaque cover with the new thumbnail sits on top of it.
+9. **Volume and speed are fixed.**
    - `setVolume` is discarded, and `volume` reports 1.0 as `1`, shown as 1 %.
    - The media-hub session reports `MinimumRate` = `MaximumRate` = 1.0, so
      there's no speed control.

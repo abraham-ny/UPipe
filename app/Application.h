@@ -77,7 +77,9 @@ public:
     Q_INVOKABLE bool cancelDownload(const QString& taskId);
     Q_INVOKABLE bool pauseDownload(const QString& taskId);
     Q_INVOKABLE bool resumeDownload(const QString& taskId);
-    Q_INVOKABLE void searchAsync(const QString& serviceId, const QString& query);
+    // page > 1 appends the next page of results (duplicates left out) and
+    // reports how many were new with feedPageLoaded.
+    Q_INVOKABLE void searchAsync(const QString& serviceId, const QString& query, int page = 1);
     Q_INVOKABLE bool addSubscription(const QString& serviceId, const QString& channelId, const QString& name);
     Q_INVOKABLE bool removeSubscription(const QString& serviceId, const QString& channelId);
     Q_INVOKABLE bool createPlaylist(const QString& name);
@@ -122,6 +124,7 @@ signals:
     void workInProgressChanged();
     void extractedVideoChanged();
     void feedResultsChanged();
+    void feedPageLoaded(int page, int added);
     void subscriptionsChanged();
     void playlistsChanged();
     void playlistItemsChanged(int playlistId);

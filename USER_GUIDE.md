@@ -5,7 +5,7 @@ YouTube, SoundCloud, PeerTube, Bandcamp and media.ccc.de on your Ubuntu
 Touch phone. It needs no Google account, shows no ads and keeps everything
 it remembers (history, playlists, downloads) on your phone.
 
-This guide was written for UPipe 0.1.21 on a Pixel 3a XL with Ubuntu Touch
+This guide was written for UPipe 0.1.22 on a Pixel 3a XL with Ubuntu Touch
 24.04. Other phones look the same, apart from the screen size.
 
 **Quick start**
@@ -44,6 +44,10 @@ suggestions while you type.
 Each result shows its thumbnail, its title (up to two lines), the channel or
 artist, and its length on the thumbnail.
 
+At the end of the list, tap **More results** to load the next page. The new
+results are added below the ones you already have. When the service has
+nothing more, the button says **No more results**.
+
 ### Choosing a video
 
 Tap a result to select it. The selected result gets a thick coloured border,
@@ -67,9 +71,10 @@ player is also marked **▶ NOW PLAYING** (or **❚❚ PAUSED**) in the list.
 ## 2. Watching
 
 Tap **▶ Play** on the card. The player opens and shows *Fetching the
-stream…* over the video area. That usually takes **15–20 seconds** on a
-Pixel 3a XL, because the phone has to work out the real video address
-first. If you choose another video while one is loading, UPipe forgets the
+stream…* with the new video's title and thumbnail over the video area, so
+the previous video is out of sight until the new one starts. That usually
+takes **15–20 seconds** on a Pixel 3a XL, because the phone has to work out
+the real video address first. If you choose another video while one is loading, UPipe forgets the
 first one and plays the one you chose last.
 
 ### Player controls
@@ -82,6 +87,7 @@ first one and plays the one you chose last.
 | Slider | Drag and let go to jump to that point. |
 | **Full screen** (top right of the video) | Hides everything except the video, including the phone's status bar. |
 | **Back** | Back to the feed. Playback continues. |
+| **+ Playlist** | Adds what's playing to a playlist (see [Playlists](#4-playlists)). |
 | **↓ Download** | Downloads what's playing (see [Downloading](#3-downloading)). |
 
 **Volume:** use the phone's volume buttons. Ubuntu Touch doesn't let apps
@@ -133,8 +139,8 @@ tracks. The download dialog tells you when that's the case.
 
 ### Adding a video
 
-Select a video and tap **+ Playlist** on its card. A list of your playlists
-opens:
+Select a video and tap **+ Playlist** on its card, or tap **+ Playlist** at
+the top of the player while it plays. A list of your playlists opens:
 
 - tap a playlist to add the video to it, or
 - type a name at the bottom and tap **+ Create** to make a new playlist with
@@ -239,7 +245,7 @@ mobile data** are remembered but don't do anything yet.
 | SoundCloud download not possible | Many SoundCloud tracks are only offered as streaming playlists, which can't be saved as a file. |
 
 To find out which version you have, look at the name in the app drawer
-(for example *UPipe 0.1.21*) or open Settings.
+(for example *UPipe 0.1.22*) or open Settings.
 
 To report a problem, open an issue on the project's GitHub page. Say which
 phone and UPipe version you use and what you tapped before it went wrong.

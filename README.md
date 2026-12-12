@@ -22,10 +22,20 @@ UPipe is a privacy-focused, native multi-service media streaming application for
 
 ## Current status
 
-UPipe 0.1.21 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL): search,
-360p playback with seeking and full screen, downloads with saved-file
-playback, playlists, and watch/search history. See the
-[user guide](USER_GUIDE.md) for features and limitations.
+UPipe 0.1.22 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL).
+
+- **Find:** search YouTube, SoundCloud, PeerTube, Bandcamp and media.ccc.de,
+  with "More results" at the end of the list.
+- **Watch:** 360p playback with seeking, a full-screen mode and a card that
+  always shows which video a button acts on.
+- **Download:** mixed video + audio, audio only or video only; pause,
+  resume, retry, cancel; play saved files offline.
+- **Collect:** playlists (add from the feed card or the player, reorder,
+  remove, play all with automatic next item).
+- **Remember:** watch and search history; play again from the history,
+  remove entries or clear it.
+
+See the [user guide](USER_GUIDE.md) for details and limitations.
 
 ## Build
 

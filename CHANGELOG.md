@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.22
+
+- "More results" at the end of the feed loads the next page (all services).
+- "+ Playlist" in the player.
+- Tapping another playlist item no longer flips between videos:
+  media-hub's false "end of media" on a source change is ignored, and the
+  old video's last frame is covered by the new one's thumbnail while it
+  loads.
+
 ## 0.1.6 – 0.1.21 (Ubuntu Touch)
 
 - Playback on Ubuntu Touch through media-hub: AppArmor audio/video groups,

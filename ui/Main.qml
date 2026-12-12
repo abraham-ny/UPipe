@@ -29,6 +29,11 @@ ApplicationWindow {
     property var downloadFormats: []
     property string selectedWatchMediaId: ""
     property string watchServiceId: ""
+    // When the player last got a new source (see the EndOfMedia guard).
+    property double sourceChangedAt: 0
+    // A new media was requested and is not playing yet: cover the old
+    // picture, which VideoOutput keeps showing until the new one arrives.
+    property bool awaitingPlayback: false
     property int selectedFormatIndex: 0
     property string selectedService: "youtube"
     property int activeView: 0
@@ -39,7 +44,24 @@ ApplicationWindow {
             return
 
         selectedResult = null
-        upipeApp.searchAsync(selectedService, query)
+        feedQuery = query
+        feedPage = 1
+        feedHasMore = false
+        loadingMore = false
+        upipeApp.searchAsync(selectedService, query, 1)
+    }
+
+    // "More results" at the end of the feed: next page of the same search.
+    property string feedQuery: ""
+    property int feedPage: 1
+    property bool feedHasMore: false
+    property bool loadingMore: false
+
+    function loadMoreResults() {
+        if (loadingMore || feedQuery.length === 0)
+            return
+        loadingMore = true
+        upipeApp.searchAsync(selectedService, feedQuery, feedPage + 1)
     }
 
     function selectResult(result) {
@@ -71,6 +93,7 @@ ApplicationWindow {
             clearQueue()
         selectedWatchMediaId = selectedResult.id
         watchServiceId = mediaService(selectedResult)
+        awaitingPlayback = true
         loadedMediaId = selectedResult.id
         loadedTitle = selectedResult.title || ""
         activeView = 6
@@ -402,6 +425,7 @@ ApplicationWindow {
         selectedWatchMediaId = ""
         loadedMediaId = file.path
         loadedTitle = title
+        awaitingPlayback = true
         activeView = 6
         upipeApp.playLocalFile(file.path)
     }
@@ -868,6 +892,22 @@ ApplicationWindow {
                         spacing: 8
                         clip: true
                         model: upipeApp.feedResults
+
+                        footer: Item {
+                            width: ListView.view ? ListView.view.width : 0
+                            height: upipeApp.feedResults.length > 0 ? 72 : 0
+                            visible: upipeApp.feedResults.length > 0
+                            AccentButton {
+                                anchors.centerIn: parent
+                                width: Math.min(parent.width, 360)
+                                primary: false
+                                glyph: loadingMore ? "" : "\u2193"
+                                text: loadingMore ? "Loading more results\u2026"
+                                    : (feedHasMore ? "More results" : "No more results")
+                                enabled: feedHasMore && !loadingMore
+                                onClicked: loadMoreResults()
+                            }
+                        }
 
                         delegate: ItemDelegate {
                             width: ListView.view.width
@@ -1888,8 +1928,17 @@ ApplicationWindow {
                     }
                     AccentButton {
                         primary: false
+                        glyph: "+"
+                        text: "Playlist"
+                        font.pixelSize: root.width < 520 ? 14 : 16
+                        visible: selectedResult !== null && !selectedResult.local
+                        onClicked: addSelectedToPlaylist()
+                    }
+                    AccentButton {
+                        primary: false
                         glyph: "↓"
                         text: "Download"
+                        font.pixelSize: root.width < 520 ? 14 : 16
                         enabled: selectedResult !== null
                         onClicked: downloadSelected()
                     }
@@ -2055,11 +2104,22 @@ ApplicationWindow {
 
                     // Getting a YouTube stream takes 15-20 s on a phone; say so on
                     // the video itself instead of only in the status line.
+                    // Opaque while a new media loads, so the old video's last
+                    // frame (VideoOutput keeps it) is covered by the new one's
+                    // thumbnail.
                     Rectangle {
                         anchors.fill: parent
                         radius: parent.radius
-                        color: "#b3000000"
-                        visible: upipeApp.workInProgress && activeView === 6
+                        z: 3
+                        color: "#000000"
+                        visible: (upipeApp.workInProgress || awaitingPlayback) && activeView === 6
+                        Image {
+                            anchors.fill: parent
+                            source: selectedResult && selectedResult.thumbnailUrl ? selectedResult.thumbnailUrl : ""
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            opacity: 0.35
+                        }
                         ColumnLayout {
                             anchors.centerIn: parent
                             width: parent.width - 48
@@ -2072,7 +2132,7 @@ ApplicationWindow {
                             Text {
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignHCenter
-                                text: "Loading video…"
+                                text: upipeApp.workInProgress ? "Loading video…" : "Starting playback…"
                                 color: "#ffffff"
                                 font.pixelSize: 18
                                 font.bold: true
@@ -2080,7 +2140,16 @@ ApplicationWindow {
                             Text {
                                 Layout.fillWidth: true
                                 horizontalAlignment: Text.AlignHCenter
+                                elide: Text.ElideRight
+                                text: loadedTitle
+                                color: "#ffffff"
+                                font.pixelSize: 14
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
                                 wrapMode: Text.Wrap
+                                visible: upipeApp.workInProgress
                                 text: "Fetching the stream usually takes 15–20 seconds."
                                 color: "#e5e7eb"
                                 font.pixelSize: 13
@@ -2181,6 +2250,7 @@ ApplicationWindow {
                         enabled: mediaPlayer.source.toString().length > 0 || upipeApp.workInProgress
                         onClicked: {
                             upipeApp.cancelPendingPlayback()
+                            awaitingPlayback = false
                             upipeApp.stopPlayback()
                         }
                     }
@@ -2364,6 +2434,8 @@ ApplicationWindow {
                 pendingSeek = -1
                 lastPosition = 0
             }
+            if (playbackState === MediaPlayer.PlayingState)
+                awaitingPlayback = false
         }
         onSourceChanged: {
             pendingSeek = -1
@@ -2371,12 +2443,20 @@ ApplicationWindow {
         }
         onError: {
             if (error !== MediaPlayer.NoError) {
+                awaitingPlayback = false
                 upipeApp.status = errorString
                 upipeApp.stopPlayback()
             }
         }
         onStatusChanged: {
             if (status === MediaPlayer.EndOfMedia) {
+                // media-hub also reports "end of media" when a new source
+                // replaces the old one (playbackComplete right after
+                // setMedia). Only a real end, close to the duration and not
+                // just after a source change, counts.
+                const nearEnd = mediaPlayer.duration > 0 && lastPosition >= mediaPlayer.duration - 5000
+                if (!nearEnd || Date.now() - sourceChangedAt < 3000 || upipeApp.workInProgress)
+                    return
                 if (queueActive && playQueueIndex + 1 < playQueue.length) {
                     playQueueAt(playQueueIndex + 1)
                 } else {
@@ -2394,12 +2474,30 @@ ApplicationWindow {
         target: upipeApp
         function onExtractedVideoChanged() { refreshDownloadFormats() }
         function onFeedResultsChanged() { searchResults = upipeApp.feedResults }
+        function onWorkInProgressChanged() {
+            // Extraction ended without a stream: nothing will start playing.
+            // The status is set right after workInProgress, so check later.
+            if (!upipeApp.workInProgress && awaitingPlayback)
+                Qt.callLater(function() {
+                    if (!upipeApp.workInProgress && upipeApp.status !== "Player ready")
+                        awaitingPlayback = false
+                })
+        }
+        function onFeedPageLoaded(page, added) {
+            loadingMore = false
+            if (page > 1 && added > 0)
+                feedPage = page
+            feedHasMore = added > 0
+            if (page > 1 && added === 0)
+                showToast("No more results")
+        }
         function onPendingDownloadCountChanged() {
             checkFinishedDownloads()
             if (activeView === 1 && !savedFilesRefresh.running)
                 savedFilesRefresh.start()
         }
         function onPlaybackSourceChanged() {
+            sourceChangedAt = Date.now()
             mediaPlayer.stop()
             mediaPlayer.source = upipeApp.playbackSource
         }

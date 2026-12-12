@@ -7,13 +7,14 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QSet>
 #include <QUrlQuery>
 #include <algorithm>
 #include <thread>
 
 namespace
 {
-QUrl serviceSearchUrl(const QString& serviceId, const QString& query, QUrl requestUrl = QUrl())
+QUrl serviceSearchUrl(const QString& serviceId, const QString& query, QUrl requestUrl = QUrl(), int page = 1)
 {
     if (requestUrl.isEmpty()) {
         if (serviceId == QStringLiteral("peertube")) {
@@ -35,12 +36,21 @@ QUrl serviceSearchUrl(const QString& serviceId, const QString& query, QUrl reque
             queryBuilder.addQueryItem(QStringLiteral("search"), query);
         }
         queryBuilder.addQueryItem(QStringLiteral("count"), QStringLiteral("20"));
+        if (page > 1) {
+            queryBuilder.addQueryItem(QStringLiteral("start"), QString::number((page - 1) * 20));
+        }
     } else if (serviceId == QStringLiteral("mediaccc")) {
         if (query.compare(QStringLiteral("recent"), Qt::CaseInsensitive) != 0) {
             queryBuilder.addQueryItem(QStringLiteral("q"), query);
         }
+        if (page > 1) {
+            queryBuilder.addQueryItem(QStringLiteral("page"), QString::number(page));
+        }
     } else if (serviceId != QStringLiteral("soundcloud")) {
         queryBuilder.addQueryItem(QStringLiteral("q"), query);
+        if (page > 1) {
+            queryBuilder.addQueryItem(QStringLiteral("page"), QString::number(page));
+        }
     }
     requestUrl.setQuery(queryBuilder);
     return requestUrl;
@@ -55,7 +65,7 @@ UPipeApplication::~UPipeApplication()
 UPipeApplication::UPipeApplication(QObject* parent)
     : QObject(parent)
     , m_appName(QStringLiteral("UPipe"))
-    , m_version(QStringLiteral("0.1.21"))
+    , m_version(QStringLiteral("0.1.22"))
     , m_status(QStringLiteral("Ready"))
 {
     initializeServices();
@@ -691,7 +701,7 @@ bool UPipeApplication::createPlaylist(const QString& name)
     return created;
 }
 
-void UPipeApplication::searchAsync(const QString& serviceId, const QString& query)
+void UPipeApplication::searchAsync(const QString& serviceId, const QString& query, int page)
 {
     if (serviceId == QStringLiteral("youtube_music")) {
         m_feedResults.clear();
@@ -711,19 +721,20 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
 
     m_workInProgress = true;
     emit workInProgressChanged();
-    m_status = QStringLiteral("Loading ") + serviceId + QStringLiteral(" feed...");
+    m_status = page > 1 ? QStringLiteral("Loading more results...")
+                        : QStringLiteral("Loading ") + serviceId + QStringLiteral(" feed...");
     emit statusChanged();
 
     const int request = ++m_searchRequestId;
-    std::thread([this, serviceId, query, request]() {
+    std::thread([this, serviceId, query, request, page]() {
         QVariantList results;
         QString resultStatus;
 
         if (serviceId == QStringLiteral("youtube") || serviceId == QStringLiteral("soundcloud")) {
             QList<SearchResult> parsedResults;
             const bool succeeded = serviceId == QStringLiteral("youtube")
-                ? m_youTubeService.search(query.trimmed(), parsedResults, &resultStatus)
-                : m_soundCloudService.search(query.trimmed(), parsedResults, &resultStatus);
+                ? m_youTubeService.search(query.trimmed(), parsedResults, &resultStatus, page)
+                : m_soundCloudService.search(query.trimmed(), parsedResults, &resultStatus, page);
             if (succeeded) {
                 for (const SearchResult& result : parsedResults) {
                     QVariantMap map;
@@ -740,7 +751,7 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
         } else {
             ServiceInterface* service = m_serviceRegistry.service(serviceId);
             if (service) {
-                const QUrl requestUrl = serviceSearchUrl(serviceId, query.trimmed());
+                const QUrl requestUrl = serviceSearchUrl(serviceId, query.trimmed(), QUrl(), page);
                 if (!requestUrl.isEmpty()) {
                     HttpClient client;
                     HttpRequestResult response = client.fetch(requestUrl);
@@ -754,6 +765,7 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
                             map.insert(QStringLiteral("type"), result.type);
                             map.insert(QStringLiteral("url"), result.url.toString());
                             map.insert(QStringLiteral("thumbnailUrl"), result.thumbnailUrl.toString());
+                            map.insert(QStringLiteral("durationSeconds"), result.durationSeconds);
                             results.append(map);
                         }
                     } else if (!response.ok) {
@@ -769,9 +781,30 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
             }
         }
 
-        QMetaObject::invokeMethod(this, [this, serviceId, query, results, resultStatus, request]() {
+        QMetaObject::invokeMethod(this, [this, serviceId, query, results, resultStatus, request, page]() {
             if (request != m_searchRequestId) {
                 return; // a newer search replaced this one
+            }
+            if (page > 1) {
+                QSet<QString> known;
+                for (const QVariant& existing : qAsConst(m_feedResults)) {
+                    known.insert(existing.toMap().value(QStringLiteral("id")).toString());
+                }
+                int added = 0;
+                for (const QVariant& result : results) {
+                    if (!known.contains(result.toMap().value(QStringLiteral("id")).toString())) {
+                        m_feedResults.append(result);
+                        ++added;
+                    }
+                }
+                m_workInProgress = false;
+                emit feedResultsChanged();
+                emit workInProgressChanged();
+                m_status = added > 0 ? QStringLiteral("Loaded %1 more results").arg(added)
+                                     : (resultStatus.isEmpty() ? QStringLiteral("No more results") : resultStatus);
+                emit statusChanged();
+                emit feedPageLoaded(page, added);
+                return;
             }
             m_feedResults = results;
             m_workInProgress = false;
@@ -784,6 +817,7 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
             if (!results.isEmpty()) {
                 saveSearch(query.trimmed(), serviceId);
             }
+            emit feedPageLoaded(1, results.size());
         }, Qt::QueuedConnection);
     }).detach();
 }

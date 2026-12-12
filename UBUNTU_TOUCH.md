@@ -9,7 +9,7 @@ device:
 | Device | Google **Pixel 3a XL** (`bonito`), arm64 |
 | OS | Ubuntu Touch 24.04 (Lomiri, Qt 5.15, media-hub) |
 | Screen | 1080 × 2160, `GRID_UNIT_PX=25` (scale factor 3.125) |
-| Result | YouTube search, thumbnails, 360p video playback with sound, seeking and downloads working in UPipe 0.1.21 |
+| Result | YouTube search, thumbnails, 360p video playback with sound, seeking and downloads working in UPipe 0.1.22 |
 
 Other devices should behave the same way, except for the grid unit (screen
 scale) and the speed numbers below.
@@ -61,6 +61,11 @@ Qt Multimedia on Ubuntu Touch goes through the `aal` plugin to the
 7. **Per-player volume does nothing.** The plugin's `setVolume` discards the
    value and its `volume` reports 1.0 as `1` (shown as 1 %). Use the phone's
    volume keys.
+8. **Setting a new source reports "end of media" for the old one.** The
+   plugin calls `stop()` and `playbackComplete()` inside `setMedia()`. Only
+   accept `EndOfMedia` near the duration and not right after a source
+   change, otherwise playlists skip ahead. The `VideoOutput` also keeps the
+   old last frame until the new stream renders; cover it while loading.
 
 ## 3. Bundled extractor (yt-dlp + Deno)
 
@@ -133,7 +138,7 @@ Ubuntu Touch 24.04 has no `pkcon`. Install through the click service:
 
 ```bash
 busctl --system call com.lomiri.click /com/lomiri/click \
-  com.lomiri.click Install s /home/phablet/upipe.abraham_0.1.21_arm64.click
+  com.lomiri.click Install s /home/phablet/upipe.abraham_0.1.22_arm64.click
 ```
 
 - **Bump the version for every install** (`manifest.json`, `upipe.desktop`

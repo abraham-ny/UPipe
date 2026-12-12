@@ -225,7 +225,7 @@ bool YouTubeService::extractMediaUrl(const QString& mediaUrl, Video& video, QStr
     return true;
 }
 
-bool YouTubeService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage) const
+bool YouTubeService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage, int page) const
 {
     if (errorMessage) {
         errorMessage->clear();
@@ -235,7 +235,9 @@ bool YouTubeService::search(const QString& query, QList<SearchResult>& results, 
         QStringLiteral("--dump-single-json"),
         QStringLiteral("--flat-playlist"),
         QStringLiteral("--skip-download"),
-        QStringLiteral("ytsearch10:") + query
+        QStringLiteral("--playlist-items"),
+        QStringLiteral("%1-%2").arg((qMax(1, page) - 1) * 10 + 1).arg(qMax(1, page) * 10),
+        QStringLiteral("ytsearch%1:").arg(qMax(1, page) * 10) + query
     }, 45000, QStringLiteral("yt-dlp timed out while fetching YouTube results"));
 
     if (!result.ok) {

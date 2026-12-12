@@ -152,7 +152,7 @@ bool SoundCloudService::parseSearch(const QByteArray& payload, QList<SearchResul
     return !results.isEmpty();
 }
 
-bool SoundCloudService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage) const
+bool SoundCloudService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage, int page) const
 {
     if (errorMessage) {
         errorMessage->clear();
@@ -162,7 +162,9 @@ bool SoundCloudService::search(const QString& query, QList<SearchResult>& result
         QStringLiteral("--dump-single-json"),
         QStringLiteral("--flat-playlist"),
         QStringLiteral("--skip-download"),
-        QStringLiteral("scsearch10:") + query
+        QStringLiteral("--playlist-items"),
+        QStringLiteral("%1-%2").arg((qMax(1, page) - 1) * 10 + 1).arg(qMax(1, page) * 10),
+        QStringLiteral("scsearch%1:").arg(qMax(1, page) * 10) + query
     }, 45000, QStringLiteral("yt-dlp timed out while fetching SoundCloud results"));
 
     if (!result.ok) {
