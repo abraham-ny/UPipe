@@ -18,4 +18,5 @@ public:
 
     bool parseTrack(const QByteArray& payload, Video& video) const;
     bool parseSearch(const QByteArray& payload, QList<SearchResult>& results) const;
+    bool search(const QString& query, QList<SearchResult>& results, QString* errorMessage = nullptr) const;
 };

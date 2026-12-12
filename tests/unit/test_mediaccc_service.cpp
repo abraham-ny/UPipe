@@ -11,6 +11,7 @@ class MediaCCCServiceTest : public QObject
 private slots:
     void parseVideoFixture();
     void parseSearchFixture();
+    void parseRecentEventsResponse();
 };
 
 void MediaCCCServiceTest::parseVideoFixture()
@@ -46,6 +47,19 @@ void MediaCCCServiceTest::parseSearchFixture()
     QCOMPARE(results.size(), 1);
     QCOMPARE(results.first().title, QStringLiteral("Example CCC talk"));
     QCOMPARE(results.first().type, QStringLiteral("video"));
+}
+
+void MediaCCCServiceTest::parseRecentEventsResponse()
+{
+    MediaCCCService service;
+    QList<SearchResult> results;
+    const QByteArray payload = R"({"events":[{"guid":"talk-1","title":"Recent talk","conference_title":"Example event","frontend_link":"https://media.ccc.de/v/talk-1","thumb_url":"https://media.ccc.de/thumb.jpg"}]})";
+
+    QVERIFY(service.parseSearch(payload, results));
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.first().id, QStringLiteral("talk-1"));
+    QCOMPARE(results.first().author, QStringLiteral("Example event"));
+    QCOMPARE(results.first().thumbnailUrl.toString(), QStringLiteral("https://media.ccc.de/thumb.jpg"));
 }
 
 QTEST_MAIN(MediaCCCServiceTest)

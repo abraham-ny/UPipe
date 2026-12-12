@@ -35,6 +35,7 @@ private slots:
     void registerAndLookup();
     void fixtureJsonLoads();
     void parseTrackFixture();
+    void parseYtDlpSearchResults();
 };
 
 void UpipeCoreTests::registerAndLookup()
@@ -81,6 +82,19 @@ void UpipeCoreTests::parseTrackFixture()
     QVERIFY(!video.audioStreams.isEmpty());
     QCOMPARE(video.audioStreams.first().url, QStringLiteral("https://api.soundcloud.com/tracks/1234/stream?client_id=demo"));
     QCOMPARE(video.durationSeconds, 210);
+}
+
+void UpipeCoreTests::parseYtDlpSearchResults()
+{
+    SoundCloudService service;
+    QList<SearchResult> results;
+    const QByteArray payload = R"({"entries":[{"id":"1528525069","title":"Popular track","uploader":"Test artist","webpage_url":"https://soundcloud.com/test/popular-track","thumbnail":"https://soundcloud.com/thumb.jpg"}]})";
+
+    QVERIFY(service.parseSearch(payload, results));
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.first().id, QStringLiteral("1528525069"));
+    QCOMPARE(results.first().author, QStringLiteral("Test artist"));
+    QCOMPARE(results.first().url.toString(), QStringLiteral("https://soundcloud.com/test/popular-track"));
 }
 
 QTEST_MAIN(UpipeCoreTests)

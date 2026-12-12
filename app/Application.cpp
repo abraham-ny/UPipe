@@ -8,6 +8,42 @@
 #include <QUrlQuery>
 #include <thread>
 
+namespace
+{
+QUrl serviceSearchUrl(const QString& serviceId, const QString& query, QUrl requestUrl = QUrl())
+{
+    if (requestUrl.isEmpty()) {
+        if (serviceId == QStringLiteral("peertube")) {
+            requestUrl = QUrl(QStringLiteral("https://peertube.tv/api/v1/search/videos"));
+        } else if (serviceId == QStringLiteral("bandcamp")) {
+            requestUrl = QUrl(QStringLiteral("https://bandcamp.com/search"));
+        } else if (serviceId == QStringLiteral("mediaccc")) {
+            requestUrl = query.compare(QStringLiteral("recent"), Qt::CaseInsensitive) == 0
+                ? QUrl(QStringLiteral("https://api.media.ccc.de/public/events/recent"))
+                : QUrl(QStringLiteral("https://api.media.ccc.de/public/events/search"));
+        }
+    }
+
+    QUrlQuery queryBuilder;
+    if (serviceId == QStringLiteral("peertube")) {
+        if (query.compare(QStringLiteral("recent"), Qt::CaseInsensitive) == 0) {
+            queryBuilder.addQueryItem(QStringLiteral("sort"), QStringLiteral("-publishedAt"));
+        } else {
+            queryBuilder.addQueryItem(QStringLiteral("search"), query);
+        }
+        queryBuilder.addQueryItem(QStringLiteral("count"), QStringLiteral("20"));
+    } else if (serviceId == QStringLiteral("mediaccc")) {
+        if (query.compare(QStringLiteral("recent"), Qt::CaseInsensitive) != 0) {
+            queryBuilder.addQueryItem(QStringLiteral("q"), query);
+        }
+    } else if (serviceId != QStringLiteral("soundcloud")) {
+        queryBuilder.addQueryItem(QStringLiteral("q"), query);
+    }
+    requestUrl.setQuery(queryBuilder);
+    return requestUrl;
+}
+}
+
 UPipeApplication::~UPipeApplication()
 {
     m_database.close();
@@ -145,17 +181,22 @@ QVariantList UPipeApplication::search(const QString& serviceId, const QString& q
         return {};
     }
 
-    if (serviceId == QStringLiteral("youtube") || serviceId == QStringLiteral("youtube_music")) {
-        YouTubeService* youtube = serviceId == QStringLiteral("youtube")
-            ? &m_youTubeService
-            : nullptr;
-        if (!youtube) {
+    if (serviceId == QStringLiteral("youtube") || serviceId == QStringLiteral("youtube_music") || serviceId == QStringLiteral("soundcloud")) {
+        QList<SearchResult> parsedResults;
+        QString errorMessage;
+        bool succeeded = false;
+        if (serviceId == QStringLiteral("youtube")) {
+            succeeded = m_youTubeService.search(query.trimmed(), parsedResults, &errorMessage);
+        } else if (serviceId == QStringLiteral("soundcloud")) {
+            succeeded = m_soundCloudService.search(query.trimmed(), parsedResults, &errorMessage);
+        } else {
+            m_status = QStringLiteral("YouTube Music live feed is not implemented yet");
+            emit statusChanged();
             return {};
         }
 
-        QList<SearchResult> parsedResults;
-        if (!youtube->search(query.trimmed(), parsedResults)) {
-            m_status = QStringLiteral("YouTube search unavailable");
+        if (!succeeded) {
+            m_status = serviceId + QStringLiteral(" search failed: ") + errorMessage;
             emit statusChanged();
             return {};
         }
@@ -177,29 +218,10 @@ QVariantList UPipeApplication::search(const QString& serviceId, const QString& q
         return results;
     }
 
-    QUrl requestUrl = endpointOverride;
-    if (requestUrl.isEmpty()) {
-        if (serviceId == QStringLiteral("soundcloud")) {
-            requestUrl = QUrl(QStringLiteral("https://api.soundcloud.com/tracks"));
-        } else if (serviceId == QStringLiteral("peertube")) {
-            requestUrl = QUrl(QStringLiteral("https://example.invalid/api/v1/search/videos"));
-        } else if (serviceId == QStringLiteral("bandcamp")) {
-            requestUrl = QUrl(QStringLiteral("https://bandcamp.com/search?q="));
-        } else if (serviceId == QStringLiteral("mediaccc")) {
-            requestUrl = QUrl(QStringLiteral("https://media.ccc.de/public/search"));
-        }
-    }
-
+    const QUrl requestUrl = serviceSearchUrl(serviceId, query.trimmed(), endpointOverride);
     if (requestUrl.isEmpty()) {
         return {};
     }
-
-    QUrlQuery queryBuilder;
-    queryBuilder.addQueryItem(QStringLiteral("q"), query.trimmed());
-    if (serviceId == QStringLiteral("soundcloud")) {
-        queryBuilder.addQueryItem(QStringLiteral("client_id"), QStringLiteral("demo"));
-    }
-    requestUrl.setQuery(queryBuilder);
 
     HttpClient client;
     HttpRequestResult response = client.fetch(requestUrl);
@@ -504,10 +526,14 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
 
     std::thread([this, serviceId, query]() {
         QVariantList results;
+        QString resultStatus;
 
-        if (serviceId == QStringLiteral("youtube") || serviceId == QStringLiteral("youtube_music")) {
+        if (serviceId == QStringLiteral("youtube") || serviceId == QStringLiteral("soundcloud")) {
             QList<SearchResult> parsedResults;
-            if (m_youTubeService.search(query.trimmed(), parsedResults)) {
+            const bool succeeded = serviceId == QStringLiteral("youtube")
+                ? m_youTubeService.search(query.trimmed(), parsedResults, &resultStatus)
+                : m_soundCloudService.search(query.trimmed(), parsedResults, &resultStatus);
+            if (succeeded) {
                 for (const SearchResult& result : parsedResults) {
                     QVariantMap map;
                     map.insert(QStringLiteral("id"), result.id);
@@ -522,25 +548,8 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
         } else {
             ServiceInterface* service = m_serviceRegistry.service(serviceId);
             if (service) {
-                QUrl requestUrl;
-                if (serviceId == QStringLiteral("soundcloud")) {
-                    requestUrl = QUrl(QStringLiteral("https://api.soundcloud.com/tracks"));
-                } else if (serviceId == QStringLiteral("peertube")) {
-                    requestUrl = QUrl(QStringLiteral("https://example.invalid/api/v1/search/videos"));
-                } else if (serviceId == QStringLiteral("bandcamp")) {
-                    requestUrl = QUrl(QStringLiteral("https://bandcamp.com/search?q="));
-                } else if (serviceId == QStringLiteral("mediaccc")) {
-                    requestUrl = QUrl(QStringLiteral("https://media.ccc.de/public/search"));
-                }
-
+                const QUrl requestUrl = serviceSearchUrl(serviceId, query.trimmed());
                 if (!requestUrl.isEmpty()) {
-                    QUrlQuery queryBuilder;
-                    queryBuilder.addQueryItem(QStringLiteral("q"), query.trimmed());
-                    if (serviceId == QStringLiteral("soundcloud")) {
-                        queryBuilder.addQueryItem(QStringLiteral("client_id"), QStringLiteral("demo"));
-                    }
-                    requestUrl.setQuery(queryBuilder);
-
                     HttpClient client;
                     HttpRequestResult response = client.fetch(requestUrl);
                     QList<SearchResult> parsedResults;
@@ -555,17 +564,27 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
                             map.insert(QStringLiteral("thumbnailUrl"), result.thumbnailUrl.toString());
                             results.append(map);
                         }
+                    } else if (!response.ok) {
+                        resultStatus = QStringLiteral("%1 feed failed: %2").arg(service->serviceName(), response.errorString);
+                    } else {
+                        resultStatus = QStringLiteral("%1 returned no parseable feed results").arg(service->serviceName());
                     }
+                } else {
+                    resultStatus = QStringLiteral("No feed endpoint configured for ") + serviceId;
                 }
+            } else {
+                resultStatus = QStringLiteral("Service unavailable: ") + serviceId;
             }
         }
 
-        QMetaObject::invokeMethod(this, [this, serviceId, query, results]() {
+        QMetaObject::invokeMethod(this, [this, serviceId, query, results, resultStatus]() {
             m_feedResults = results;
             m_workInProgress = false;
             emit feedResultsChanged();
             emit workInProgressChanged();
-            m_status = results.isEmpty() ? QStringLiteral("No live results for ") + serviceId : QStringLiteral("Loaded ") + QString::number(results.size()) + QStringLiteral(" results");
+            m_status = results.isEmpty()
+                ? (resultStatus.isEmpty() ? QStringLiteral("No live results for ") + serviceId : resultStatus)
+                : QStringLiteral("Loaded ") + QString::number(results.size()) + QStringLiteral(" results");
             emit statusChanged();
             if (!results.isEmpty()) {
                 saveSearch(query.trimmed(), serviceId);

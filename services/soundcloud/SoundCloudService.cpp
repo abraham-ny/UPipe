@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QUrl>
 #include <QVariant>
 
@@ -110,12 +111,16 @@ bool SoundCloudService::parseSearch(const QByteArray& payload, QList<SearchResul
         return false;
     }
 
-    const QJsonValue collectionValue = document.object().value(QStringLiteral("collection"));
-    if (!collectionValue.isArray()) {
+    const QJsonObject root = document.object();
+    QJsonArray collection = root.value(QStringLiteral("collection")).toArray();
+    const bool ytDlpResults = root.value(QStringLiteral("entries")).isArray();
+    if (ytDlpResults) {
+        collection = root.value(QStringLiteral("entries")).toArray();
+    }
+    if (collection.isEmpty()) {
         return false;
     }
 
-    const QJsonArray collection = collectionValue.toArray();
     results.clear();
     for (const QJsonValue& item : collection) {
         if (!item.isObject()) {
@@ -124,14 +129,70 @@ bool SoundCloudService::parseSearch(const QByteArray& payload, QList<SearchResul
 
         const QJsonObject object = item.toObject();
         SearchResult searchResult;
-        searchResult.id = QString::number(object.value(QStringLiteral("id")).toVariant().toLongLong());
+        searchResult.id = object.value(QStringLiteral("id")).toVariant().toString();
         searchResult.title = object.value(QStringLiteral("title")).toString();
-        searchResult.author = object.value(QStringLiteral("user")).toObject().value(QStringLiteral("username")).toString();
+        searchResult.author = ytDlpResults
+            ? object.value(QStringLiteral("uploader")).toString()
+            : object.value(QStringLiteral("user")).toObject().value(QStringLiteral("username")).toString();
         searchResult.type = QStringLiteral("track");
-        searchResult.url = QUrl(object.value(QStringLiteral("permalink_url")).toString());
-        searchResult.thumbnailUrl = QUrl(object.value(QStringLiteral("artwork_url")).toString());
+        searchResult.url = QUrl(ytDlpResults
+            ? object.value(QStringLiteral("webpage_url")).toString()
+            : object.value(QStringLiteral("permalink_url")).toString());
+        searchResult.thumbnailUrl = QUrl(ytDlpResults
+            ? object.value(QStringLiteral("thumbnail")).toString()
+            : object.value(QStringLiteral("artwork_url")).toString());
         results.append(searchResult);
     }
 
     return !results.isEmpty();
+}
+
+bool SoundCloudService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage) const
+{
+    if (errorMessage) {
+        errorMessage->clear();
+    }
+
+    QProcess process;
+    process.setProcessChannelMode(QProcess::SeparateChannels);
+    process.start(QStringLiteral("yt-dlp"), {
+        QStringLiteral("--dump-single-json"),
+        QStringLiteral("--flat-playlist"),
+        QStringLiteral("--skip-download"),
+        QStringLiteral("scsearch10:") + query
+    });
+
+    if (!process.waitForStarted(5000)) {
+        results.clear();
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("Could not start yt-dlp: ") + process.errorString();
+        }
+        return false;
+    }
+    if (!process.waitForFinished(30000)) {
+        process.kill();
+        process.waitForFinished(1000);
+        results.clear();
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("yt-dlp timed out while fetching SoundCloud results");
+        }
+        return false;
+    }
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        results.clear();
+        if (errorMessage) {
+            const QString details = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+            *errorMessage = details.isEmpty()
+                ? QStringLiteral("yt-dlp exited with code ") + QString::number(process.exitCode())
+                : details;
+        }
+        return false;
+    }
+    if (!parseSearch(process.readAllStandardOutput(), results)) {
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("yt-dlp returned no parseable SoundCloud results");
+        }
+        return false;
+    }
+    return true;
 }

@@ -120,7 +120,10 @@ bool PeerTubeService::parseSearch(const QByteArray& payload, QList<SearchResult>
 
         const QJsonObject object = item.toObject();
         SearchResult result;
-        result.id = object.value(QStringLiteral("id")).toString();
+        result.id = object.value(QStringLiteral("uuid")).toString();
+        if (result.id.isEmpty()) {
+            result.id = object.value(QStringLiteral("id")).toVariant().toString();
+        }
         result.title = object.value(QStringLiteral("name")).toString();
         result.author = object.value(QStringLiteral("account")).toObject().value(QStringLiteral("displayName")).toString();
         result.type = QStringLiteral("video");

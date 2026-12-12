@@ -12,6 +12,7 @@ class PeerTubeServiceTest : public QObject
 private slots:
     void parseVideoFixture();
     void parseSearchFixture();
+    void parseLiveSearchIdentifiers();
 };
 
 void PeerTubeServiceTest::parseVideoFixture()
@@ -48,6 +49,17 @@ void PeerTubeServiceTest::parseSearchFixture()
     QCOMPARE(results.size(), 1);
     QCOMPARE(results.first().title, QStringLiteral("Search result example"));
     QCOMPARE(results.first().type, QStringLiteral("video"));
+}
+
+void PeerTubeServiceTest::parseLiveSearchIdentifiers()
+{
+    PeerTubeService service;
+    QList<SearchResult> results;
+    const QByteArray payload = R"({"data":[{"id":135548,"uuid":"video-uuid","name":"Live result","url":"https://peertube.tv/videos/watch/video-uuid"}]})";
+
+    QVERIFY(service.parseSearch(payload, results));
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.first().id, QStringLiteral("video-uuid"));
 }
 
 QTEST_MAIN(PeerTubeServiceTest)

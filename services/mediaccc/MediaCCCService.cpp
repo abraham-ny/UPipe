@@ -86,11 +86,15 @@ bool MediaCCCService::parseVideo(const QByteArray& payload, Video& video) const
 bool MediaCCCService::parseSearch(const QByteArray& payload, QList<SearchResult>& results) const
 {
     const QJsonDocument document = QJsonDocument::fromJson(payload);
-    if (!document.isArray()) {
+    QJsonArray items;
+    if (document.isArray()) {
+        items = document.array();
+    } else if (document.isObject()) {
+        items = document.object().value(QStringLiteral("events")).toArray();
+    } else {
         return false;
     }
 
-    const QJsonArray items = document.array();
     results.clear();
     for (const QJsonValue& item : items) {
         if (!item.isObject()) {
@@ -99,11 +103,21 @@ bool MediaCCCService::parseSearch(const QByteArray& payload, QList<SearchResult>
 
         const QJsonObject object = item.toObject();
         SearchResult result;
-        result.id = object.value(QStringLiteral("id")).toString();
+        result.id = object.value(QStringLiteral("guid")).toString();
+        if (result.id.isEmpty()) {
+            result.id = object.value(QStringLiteral("id")).toVariant().toString();
+        }
         result.title = object.value(QStringLiteral("title")).toString();
-        result.author = object.value(QStringLiteral("conference")).toString();
+        result.author = object.value(QStringLiteral("conference_title")).toString();
+        if (result.author.isEmpty()) {
+            result.author = object.value(QStringLiteral("conference")).toString();
+        }
         result.type = QStringLiteral("video");
-        result.url = QUrl(object.value(QStringLiteral("url")).toString());
+        result.url = QUrl(object.value(QStringLiteral("frontend_link")).toString());
+        if (result.url.isEmpty()) {
+            result.url = QUrl(object.value(QStringLiteral("url")).toString());
+        }
+        result.thumbnailUrl = QUrl(object.value(QStringLiteral("thumb_url")).toString());
         results.append(result);
     }
 
