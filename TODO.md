@@ -50,20 +50,21 @@
 ## Phase 10: responsive Lomiri/QML application shell
 - [x] Replace the desktop-only shell with a phone-first responsive Lomiri/QML layout
 - [x] Remove the overly wide minimum window constraint and support narrow/reduced-size windows
-- [ ] Build a modern three-part top app bar:
+- [x] Build a modern three-part top app bar:
   - [x] Round floating service selector at top-left
   - [x] Rounded search field in the center with local SQLite-backed suggestions
   - [x] Round settings button at top-right
 - [x] Use a service popup menu for all registered services
-- [ ] Add a persistent service-color gradient that remains while the active service is in use and fades downward:
-  - [ ] YouTube: red
-  - [ ] YouTube Music: coral/red
-  - [ ] SoundCloud: orange
-  - [ ] PeerTube: green/teal
-  - [ ] Bandcamp: ocean blue
-  - [ ] media.ccc.de: neutral blue/gray
-- [ ] Keep the selected service color visually active rather than changing to a solid appbar block
+- [x] Add a persistent service-color gradient that remains while the active service is in use and fades downward:
+  - [x] YouTube: red
+  - [x] YouTube Music: coral/red
+  - [x] SoundCloud: orange
+  - [x] PeerTube: green/teal
+  - [x] Bandcamp: ocean blue
+  - [x] media.ccc.de: neutral blue/gray
+- [x] Keep the selected service color visually active rather than changing to a solid appbar block
 - [x] Add bottom navigation matching NewPipe-style workflows:
+  - [x] Add clear icons to each navigation item
   - [x] Downloads
   - [x] Subscriptions
   - [x] Playlists
@@ -84,13 +85,13 @@
   - [x] Dark theme
   - [x] True Black theme with near-black surfaces like YouTube's true-black client mode
   - [x] Persist the selected theme in SQLite
-  - [ ] Apply the selected theme to app bars, surfaces, cards, text, and bottom navigation
+  - [x] Apply the selected theme to app bars, surfaces, cards, text, and bottom navigation
 - [ ] Add NewPipe-style settings categories:
   - [x] Appearance
-  - [ ] Content
-  - [ ] Download
-  - [ ] Player
-  - [ ] History and privacy
+  - [x] Content
+  - [x] Download
+  - [x] Player
+  - [x] History and privacy
   - [ ] Backup and restore
   - [ ] System and update behavior
 - [ ] Add initial NewPipe-style preferences:
@@ -98,7 +99,7 @@
   - [ ] Preferred feed content and region
   - [x] Autoplay and background playback
   - [ ] Download location and preferred format/quality
-  - [ ] Watch-history and search-history switches
+  - [x] Watch-history and search-history switches
   - [x] Mobile data usage and confirmation prompts
 
 - [ ] Add a feed/details screen for selected YouTube videos
@@ -118,35 +119,40 @@
 
 ## Phase 12: media feed and NewPipe-style playback UI
 - [x] Replace first-letter placeholders with real thumbnails where providers supply one
-- [ ] Add a stable thumbnail-loading and provider-fallback layout for search/feed results
+- [x] Add a stable thumbnail-loading and provider-fallback layout for search/feed results
 - [x] Add a dedicated media player page instead of freezing on play
-- [ ] Add player controls, buffering/loading state, title, uploader, duration, and basic video/audio statistics
+- [x] Add player controls, buffering/loading state, title, uploader, duration, and basic video/audio statistics
 - [ ] Add queue management and comments/replies when providers expose comments
 - [ ] Add picture-in-picture/background playback intent for Lomiri-compatible sessions
 - [x] Move long-running extraction to asynchronous app state instead of blocking the QML thread
 
 ## Phase 13: NewPipe-style download dialog
 - [x] Add a format-selection download dialog
-- [ ] Show available audio-only, video, muxed, bitrate, resolution, codec, size, and extension choices
+- [x] Show available audio-only, video, muxed, bitrate, resolution, codec, size, and extension choices
 - [x] Add file-name editing; platform destination selection remains pending
 - [x] Add thread-count selection supported by the Ubuntu platform
 - [ ] Add queue/status/progress controls and cancellation
   - [x] Pause, resume, cancel, and queue status controls
   - [x] Real byte progress transfer state
   - [ ] Completed-task persistence and destination management
-- [ ] Add download-format extraction via yt-dlp and provider APIs
+- [x] Add download-format extraction via yt-dlp and provider URLs
 
 ## Phase 14: complete theme and navigation polish
-- [ ] Apply Light, Dark, and True Black consistently to app bars, menus, popups, dialogs, cards, text fields, and tabs
+- [x] Apply Light, Dark, and True Black consistently to app bars, menus, popups, dialogs, cards, text fields, and tabs
   - [x] Core surfaces, dialogs, popups, and Settings cards
   - [x] Legacy hidden shell cleanup and remaining hardcoded active-shell colors
 - [x] Add a search button inside the rounded search field
 - [x] Elevate and clearly emphasize the active bottom-navigation item
-- [ ] Add service-specific appbar accents that remain visible in every theme
+- [x] Add service-specific appbar accents that remain visible in every theme
 - [ ] Add transitions and stable dimensions for narrow and phone-sized windows
 
 ## Phase 15: feeds and background status
 - [ ] Load default available feeds when YouTube, SoundCloud, PeerTube, Bandcamp, or media.ccc.de is selected
+  - [x] Add default feed queries per service
+  - [x] Fix PeerTube and media.ccc.de live feed endpoints and response parsing
+  - [x] Replace SoundCloud's placeholder client-ID search with yt-dlp live search
+  - [ ] Implement a live Bandcamp search/feed parser
+  - [ ] Ensure yt-dlp is available in the Ubuntu Touch runtime package
 - [x] Make YouTube trending/feed the default first-launch view
 - [x] Add loading progress bars and status text for search, feed, extraction, and download work
 - [ ] Add service-specific feed refresh/retry behavior
@@ -155,6 +161,8 @@
 
 ## Phase 16: desktop and Ubuntu Touch validation
 - [ ] Rebuild on native Qt and in a clean Clickable container
+  - [x] Native Qt build and 7/7 tests
+  - [x] Clean Clickable desktop build and launch
 - [ ] Launch `clickable desktop` with a fresh `build/` cache
 - [ ] Validate narrow/phone viewport behavior and touch targets
 - [ ] Produce a staged `.click` package and verify app metadata and icon

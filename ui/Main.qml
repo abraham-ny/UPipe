@@ -1,6 +1,7 @@
 import QtQuick 2.12
 import QtQuick.Controls 2.12
 import QtQuick.Layouts 1.12
+import QtMultimedia 5.12
 
 ApplicationWindow {
     id: root
@@ -28,6 +29,7 @@ ApplicationWindow {
     property string selectedWatchMediaId: ""
     property int selectedFormatIndex: 0
     property string selectedService: "youtube"
+    property int activeView: 0
 
     function runSearch() {
         const query = searchInput.text.trim()
@@ -58,8 +60,8 @@ ApplicationWindow {
             return
 
         selectedWatchMediaId = selectedResult.id
-        playerDialog.open()
-        upipeApp.playMediaAsync(selectedService, selectedResult.id)
+        activeView = 6
+        upipeApp.playMediaAsync(selectedService, selectedResult.id, selectedResult.url)
     }
 
     function downloadSelected() {
@@ -68,7 +70,36 @@ ApplicationWindow {
 
         downloadFileName.text = selectedResult.title.replace(/[\\/:*?"<>|]/g, "_")
         downloadDialog.open()
-        upipeApp.extractVideoAsync(selectedService, selectedResult.id)
+        upipeApp.extractVideoAsync(selectedService, selectedResult.id, selectedResult.url)
+    }
+
+    function formatPlaybackTime(milliseconds) {
+        const totalSeconds = Math.floor(Math.max(0, milliseconds) / 1000)
+        const hours = Math.floor(totalSeconds / 3600)
+        const minutes = Math.floor((totalSeconds % 3600) / 60)
+        const seconds = totalSeconds % 60
+        const paddedMinutes = hours > 0 ? (minutes < 10 ? "0" : "") + minutes : minutes
+        return (hours > 0 ? hours + ":" : "") + paddedMinutes + ":" + (seconds < 10 ? "0" : "") + seconds
+    }
+
+    function playbackDetails() {
+        const videoStreams = upipeApp.extractedVideo.videoStreams || []
+        const audioStreams = upipeApp.extractedVideo.audioStreams || []
+        const details = []
+        if (videoStreams.length > 0) {
+            const stream = videoStreams[0]
+            if (stream.width > 0 && stream.height > 0)
+                details.push(stream.width + "x" + stream.height)
+            else if (stream.height > 0)
+                details.push(stream.height + "p")
+            if (stream.videoCodec)
+                details.push(stream.videoCodec)
+            if (stream.fps > 0)
+                details.push(stream.fps + " fps")
+        }
+        if (audioStreams.length > 0 && audioStreams[0].codec)
+            details.push(audioStreams[0].codec)
+        return details.length > 0 ? details.join(" · ") : "Media stream"
     }
 
     function refreshDownloadFormats() {
@@ -77,27 +108,88 @@ ApplicationWindow {
         const audioStreams = video.audioStreams || []
         const videoStreams = video.videoStreams || []
 
+        function fileSizeLabel(stream) {
+            let size = Number(stream.sizeBytes || 0)
+            if (!isFinite(size) || size <= 0)
+                return "size unknown"
+
+            const units = ["B", "KB", "MB", "GB"]
+            let unitIndex = 0
+            while (size >= 1024 && unitIndex < units.length - 1) {
+                size /= 1024
+                ++unitIndex
+            }
+            return (stream.sizeIsApproximate ? "~" : "") + size.toFixed(unitIndex === 0 ? 0 : 1) + " " + units[unitIndex]
+        }
+
+        function streamExtension(stream, audioOnly) {
+            if (stream.extension)
+                return "." + stream.extension
+            const mimeType = stream.mimeType || ""
+            if (mimeType.indexOf("mpeg") >= 0)
+                return ".mp3"
+            if (mimeType.indexOf("mp4") >= 0)
+                return audioOnly ? ".m4a" : ".mp4"
+            if (mimeType.indexOf("webm") >= 0)
+                return ".webm"
+            return ""
+        }
+
         for (let i = 0; i < audioStreams.length; ++i) {
             const stream = audioStreams[i]
+            const extension = streamExtension(stream, true)
+            const parts = ["Audio only"]
+            if (stream.codec)
+                parts.push(stream.codec)
+            if (stream.bitrate > 0)
+                parts.push(stream.bitrate + " kbps")
+            parts.push(extension || "extension unknown")
+            parts.push(fileSizeLabel(stream))
             formats.push({
-                label: "Audio only - " + (stream.bitrate || 128) + " kbps - " + (stream.mimeType || "audio"),
+                kind: "audio",
+                label: parts.join(" - "),
                 url: stream.url,
-                extension: stream.mimeType && stream.mimeType.indexOf("mp4") >= 0 ? ".m4a" : ".webm"
+                extension: extension
             })
         }
         for (let i = 0; i < videoStreams.length; ++i) {
             const stream = videoStreams[i]
+            const extension = streamExtension(stream, false)
+            const codec = stream.audioCodec && stream.audioCodec !== "none"
+                ? stream.videoCodec + "+" + stream.audioCodec
+                : stream.videoCodec
+            const parts = [stream.hasAudio ? "Muxed video + audio" : "Video only (no audio)"]
+            if (stream.width > 0 && stream.height > 0)
+                parts.push(stream.width + "x" + stream.height)
+            else if (stream.height > 0)
+                parts.push(stream.height + "p")
+            if (codec)
+                parts.push(codec)
+            if (stream.fps > 0)
+                parts.push(stream.fps + " fps")
+            if (stream.bitrate > 0)
+                parts.push(stream.bitrate + " kbps")
+            parts.push(extension || "extension unknown")
+            parts.push(fileSizeLabel(stream))
             formats.push({
-                label: "Video - " + (stream.height || "?") + "p - " + (stream.bitrate || "?") + " kbps",
+                kind: stream.hasAudio ? "muxed" : "video",
+                label: parts.join(" - "),
                 url: stream.url,
-                extension: stream.mimeType && stream.mimeType.indexOf("mp4") >= 0 ? ".mp4" : ".webm"
+                extension: extension
             })
         }
         downloadFormats = formats
         selectedFormatIndex = 0
+        for (let i = 0; i < formats.length; ++i) {
+            if (formats[i].kind === "muxed") {
+                selectedFormatIndex = i
+                break
+            }
+        }
     }
 
     property color serviceAccent: {
+        if (selectedService === "youtube_music") return "#ff6b5b"
         if (selectedService.indexOf("youtube") >= 0) return "#ef4444"
         if (selectedService === "soundcloud") return "#f97316"
         if (selectedService === "peertube") return "#15986b"
@@ -107,6 +199,9 @@ ApplicationWindow {
     }
 
     property color serviceAccentSoft: {
+        if (isTrueBlack) return Qt.darker(serviceAccent, 4.0)
+        if (isDarkTheme) return Qt.darker(serviceAccent, 2.4)
+        if (selectedService === "youtube_music") return "#ffe1dc"
         if (selectedService.indexOf("youtube") >= 0) return "#fee2e2"
         if (selectedService === "soundcloud") return "#ffedd5"
         if (selectedService === "peertube") return "#d1fae5"
@@ -125,29 +220,52 @@ ApplicationWindow {
         upipeApp.setSetting(key, value)
     }
 
+    function defaultFeedQuery(serviceId) {
+        if (serviceId === "youtube") return "trending"
+        if (serviceId === "soundcloud") return "popular"
+        if (serviceId === "peertube") return "recent"
+        if (serviceId === "bandcamp") return "new"
+        if (serviceId === "mediaccc") return "recent"
+        return "trending"
+    }
+
     function setService(serviceId) {
         selectedService = serviceId
         upipeApp.setSetting("activeService", serviceId)
         searchResults = []
         selectedResult = null
         upipeApp.status = serviceId + " selected"
-        searchInput.text = "trending"
+        searchInput.text = defaultFeedQuery(serviceId)
         runSearch()
     }
 
     Component.onCompleted: {
         themeMode = upipeApp.getSetting("theme", "light").toString()
         selectedService = upipeApp.getSetting("activeService", "youtube").toString()
-        searchInput.text = "trending"
+        searchInput.text = defaultFeedQuery(selectedService)
         runSearch()
     }
 
-    ColumnLayout {
+    Control {
         anchors.fill: parent
-        spacing: 0
+        padding: 0
+        background: null
+        palette.window: pageBackground
+        palette.windowText: primaryText
+        palette.base: surfaceBackground
+        palette.text: primaryText
+        palette.button: surfaceBackground
+        palette.buttonText: primaryText
+        palette.highlight: serviceAccent
+        palette.highlightedText: "#ffffff"
+
+        contentItem: ColumnLayout {
+            anchors.fill: parent
+            spacing: 0
 
         Rectangle {
             id: appBar
+            visible: activeView !== 6
             Layout.fillWidth: true
             Layout.preferredHeight: Math.min(92, Math.max(72, root.height * 0.12))
 
@@ -155,7 +273,7 @@ ApplicationWindow {
                 orientation: Gradient.Vertical
                 GradientStop { position: 0.0; color: serviceAccent }
                 GradientStop { position: 0.42; color: serviceAccentSoft }
-                GradientStop { position: 1.0; color: "#f8faf9" }
+                GradientStop { position: 1.0; color: panelBackground }
             }
 
             RowLayout {
@@ -192,6 +310,8 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 48
                     placeholderText: "Search " + selectedService.replace("_", " ")
+                    placeholderTextColor: secondaryText
+                    color: primaryText
                     selectByMouse: true
                     leftPadding: 18
                     rightPadding: 56
@@ -242,6 +362,15 @@ ApplicationWindow {
                                 width: parent.width
                                 height: 44
                                 text: modelData
+                                contentItem: Text {
+                                    text: parent.text
+                                    color: primaryText
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                background: Rectangle {
+                                    radius: 6
+                                    color: parent.highlighted ? serviceAccentSoft : surfaceBackground
+                                }
                                 onClicked: {
                                     searchInput.text = modelData
                                     suggestionPopup.close()
@@ -267,8 +396,8 @@ ApplicationWindow {
                     onClicked: activeView = 5
                     background: Rectangle {
                         radius: 24
-                        color: "#ffffff"
-                        border.color: "#d7dfdb"
+                        color: surfaceBackground
+                        border.color: isDarkTheme ? "#475569" : "#d7dfdb"
                     }
                 }
             }
@@ -278,6 +407,11 @@ ApplicationWindow {
                 x: appBar.width < 520 ? 8 : 18
                 y: appBar.height - 4
                 width: Math.min(280, appBar.width - 16)
+                background: Rectangle {
+                    radius: 8
+                    color: surfaceBackground
+                    border.color: isDarkTheme ? "#475569" : "#d7dfdb"
+                }
 
                 Repeater {
                     model: upipeApp.serviceCatalog
@@ -287,8 +421,12 @@ ApplicationWindow {
                         onTriggered: setService(modelData.id)
                         contentItem: Text {
                             text: modelData.name
-                            color: modelData.supportsSearch ? "#172126" : "#9ca3af"
+                            color: modelData.supportsSearch ? primaryText : secondaryText
                             verticalAlignment: Text.AlignVCenter
+                        }
+                        background: Rectangle {
+                            radius: 6
+                            color: parent.highlighted ? serviceAccentSoft : surfaceBackground
                         }
                     }
                 }
@@ -298,11 +436,12 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            visible: activeView !== 6
             color: pageBackground
 
             StackLayout {
                 anchors.fill: parent
-                currentIndex: activeView
+                currentIndex: Math.min(activeView, 5)
 
                 Item {
                     ProgressBar {
@@ -341,16 +480,18 @@ ApplicationWindow {
                                     clip: true
 
                                     Image {
+                                        id: resultThumbnail
                                         anchors.fill: parent
                                         source: modelData.thumbnailUrl || ""
                                         fillMode: Image.PreserveAspectCrop
                                         asynchronous: true
+                                        cache: true
                                         visible: status === Image.Ready
                                     }
 
                                     Text {
                                         anchors.centerIn: parent
-                                        visible: !modelData.thumbnailUrl
+                                        visible: !modelData.thumbnailUrl || resultThumbnail.status !== Image.Ready
                                         text: modelData.title ? modelData.title.charAt(0).toUpperCase() : "?"
                                         color: serviceAccent
                                         font.pixelSize: 22
@@ -365,7 +506,7 @@ ApplicationWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.title
-                                        color: "#172126"
+                                        color: primaryText
                                         font.pixelSize: root.width < 520 ? 14 : 16
                                         font.bold: true
                                         elide: Text.ElideRight
@@ -374,7 +515,7 @@ ApplicationWindow {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.author || modelData.type
-                                        color: "#65766f"
+                                        color: secondaryText
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -382,8 +523,8 @@ ApplicationWindow {
 
                             background: Rectangle {
                                 radius: 8
-                                color: selectedResult === modelData ? serviceAccentSoft : "#ffffff"
-                                border.color: selectedResult === modelData ? serviceAccent : "#dde6e1"
+                                color: selectedResult === modelData ? serviceAccentSoft : surfaceBackground
+                                border.color: selectedResult === modelData ? serviceAccent : (isDarkTheme ? "#334155" : "#dde6e1")
                             }
                         }
 
@@ -391,7 +532,7 @@ ApplicationWindow {
                             anchors.centerIn: parent
                             visible: searchResults.length === 0
                             text: upipeApp.workInProgress ? "Loading " + selectedService + " feed..." : (selectedService === "youtube_music" ? "YouTube Music is not live-supported yet" : upipeApp.status)
-                            color: "#6b7d75"
+                            color: secondaryText
                             wrapMode: Text.Wrap
                             width: parent.width - 32
                             horizontalAlignment: Text.AlignHCenter
@@ -525,6 +666,13 @@ ApplicationWindow {
                                 id: playlistNameInput
                                 Layout.fillWidth: true
                                 placeholderText: "New playlist name"
+                                placeholderTextColor: secondaryText
+                                color: primaryText
+                                background: Rectangle {
+                                    radius: 6
+                                    color: surfaceBackground
+                                    border.color: playlistNameInput.activeFocus ? serviceAccent : (isDarkTheme ? "#475569" : "#d7dfdb")
+                                }
                             }
                             Button {
                                 text: "Create"
@@ -656,13 +804,32 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     spacing: 8
 
-                                    Text { text: "Content and playback"; color: primaryText; font.bold: true }
+                                    Text { text: "Content"; color: primaryText; font.bold: true }
                                     ComboBox {
                                         Layout.fillWidth: true
+                                        palette.text: primaryText
+                                        palette.button: surfaceBackground
+                                        palette.buttonText: primaryText
+                                        palette.base: surfaceBackground
+                                        palette.highlight: serviceAccent
+                                        background: Rectangle { radius: 6; color: surfaceBackground; border.color: isDarkTheme ? "#475569" : "#d7dfdb" }
                                         model: ["youtube", "soundcloud", "peertube", "bandcamp", "mediaccc"]
                                         Component.onCompleted: currentIndex = Math.max(0, model.indexOf(upipeApp.getSetting("defaultService", "youtube").toString()))
                                         onActivated: setPreference("defaultService", currentText)
                                     }
+                                }
+                            }
+
+                            Frame {
+                                Layout.fillWidth: true
+                                padding: 14
+                                background: Rectangle { radius: 8; color: surfaceBackground; border.color: isDarkTheme ? "#334155" : "#dde6e1" }
+
+                                ColumnLayout {
+                                    anchors.fill: parent
+                                    spacing: 8
+
+                                    Text { text: "Player"; color: primaryText; font.bold: true }
                                     Switch {
                                         text: "Autoplay next item"
                                         checked: upipeApp.getSetting("autoplay", "false").toString() === "true"
@@ -687,7 +854,16 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     spacing: 8
                                     Text { text: "Downloads and privacy"; color: primaryText; font.bold: true }
-                                    ComboBox { Layout.fillWidth: true; model: ["Best available", "Audio only", "High quality", "Data saver"] }
+                                    ComboBox {
+                                        Layout.fillWidth: true
+                                        palette.text: primaryText
+                                        palette.button: surfaceBackground
+                                        palette.buttonText: primaryText
+                                        palette.base: surfaceBackground
+                                        palette.highlight: serviceAccent
+                                        background: Rectangle { radius: 6; color: surfaceBackground; border.color: isDarkTheme ? "#475569" : "#d7dfdb" }
+                                        model: ["Best available", "Audio only", "High quality", "Data saver"]
+                                    }
                                     Switch {
                                         text: "Confirm downloads on mobile data"
                                         checked: upipeApp.getSetting("confirmMobileDownloads", "true").toString() === "true"
@@ -714,9 +890,179 @@ ApplicationWindow {
             }
         }
 
+        Item {
+            id: playerScreen
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            visible: activeView === 6
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: root.width < 520 ? 12 : 24
+                spacing: 10
+
+                RowLayout {
+                    Layout.fillWidth: true
+
+                    Button {
+                        text: "Back"
+                        onClicked: activeView = 0
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            Layout.fillWidth: true
+                            text: selectedResult ? selectedResult.title : "Now playing"
+                            color: primaryText
+                            font.pixelSize: 18
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: selectedResult ? (selectedResult.author || selectedResult.type) : ""
+                            color: secondaryText
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                    }
+                    Button {
+                        text: "Download"
+                        enabled: selectedResult !== null
+                        onClicked: downloadSelected()
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 160
+                    Layout.preferredHeight: root.height * 0.52
+                    color: "#000000"
+                    radius: 8
+                    clip: true
+
+                    VideoOutput {
+                        anchors.fill: parent
+                        source: mediaPlayer
+                        fillMode: VideoOutput.PreserveAspectFit
+                        visible: mediaPlayer.hasVideo
+                    }
+
+                    Image {
+                        anchors.fill: parent
+                        source: selectedResult && selectedResult.thumbnailUrl ? selectedResult.thumbnailUrl : ""
+                        fillMode: Image.PreserveAspectFit
+                        asynchronous: true
+                        visible: !mediaPlayer.hasVideo
+                    }
+
+                    ProgressBar {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.margins: 12
+                        visible: mediaPlayer.status === MediaPlayer.Loading
+                            || mediaPlayer.status === MediaPlayer.Buffering
+                            || mediaPlayer.status === MediaPlayer.Stalled
+                        indeterminate: true
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text { text: formatPlaybackTime(mediaPlayer.position); color: secondaryText }
+                    Slider {
+                        id: seekSlider
+                        Layout.fillWidth: true
+                        from: 0
+                        to: Math.max(1, mediaPlayer.duration)
+                        enabled: mediaPlayer.seekable
+                        onMoved: mediaPlayer.seek(value)
+                    }
+                    Binding {
+                        target: seekSlider
+                        property: "value"
+                        value: mediaPlayer.position
+                        when: !seekSlider.pressed
+                    }
+                    Text { text: formatPlaybackTime(mediaPlayer.duration); color: secondaryText }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: playbackDetails()
+                    color: secondaryText
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Item { Layout.fillWidth: true }
+                    Button {
+                        text: "-10s"
+                        enabled: mediaPlayer.seekable
+                        onClicked: mediaPlayer.seek(Math.max(0, mediaPlayer.position - 10000))
+                    }
+                    Button {
+                        text: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "Pause" : "Play"
+                        enabled: mediaPlayer.source.toString().length > 0
+                        onClicked: mediaPlayer.playbackState === MediaPlayer.PlayingState
+                            ? upipeApp.pausePlayback()
+                            : upipeApp.resumePlayback()
+                    }
+                    Button {
+                        text: "+10s"
+                        enabled: mediaPlayer.seekable
+                        onClicked: mediaPlayer.seek(Math.min(mediaPlayer.duration, mediaPlayer.position + 10000))
+                    }
+                    Button {
+                        text: "Stop"
+                        enabled: mediaPlayer.source.toString().length > 0
+                        onClicked: upipeApp.stopPlayback()
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Text { text: "Volume"; color: secondaryText }
+                    Slider {
+                        id: volumeSlider
+                        Layout.preferredWidth: root.width < 520 ? 140 : 220
+                        from: 0
+                        to: 1
+                        stepSize: 0.05
+                        value: mediaPlayer.volume
+                        onMoved: mediaPlayer.volume = value
+                    }
+                    Text {
+                        Layout.preferredWidth: 42
+                        text: Math.round(mediaPlayer.volume * 100) + "%"
+                        color: secondaryText
+                    }
+                    Item { Layout.fillWidth: true }
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    text: mediaPlayer.error !== MediaPlayer.NoError
+                        ? mediaPlayer.errorString
+                        : (mediaPlayer.status === MediaPlayer.Buffering || mediaPlayer.status === MediaPlayer.Stalled
+                            ? "Buffering..."
+                            : upipeApp.status)
+                    color: secondaryText
+                    wrapMode: Text.Wrap
+                }
+            }
+        }
+
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: root.width < 520 ? 68 : 72
+            visible: activeView !== 6
             color: surfaceBackground
 
             RowLayout {
@@ -724,20 +1070,34 @@ ApplicationWindow {
                 spacing: 0
 
                 Repeater {
-                    model: ["Feed", "Downloads", "Subscriptions", "Playlists", "Library"]
+                    model: [
+                        { label: "Feed", icon: "⌂" },
+                        { label: "Downloads", icon: "↓" },
+                        { label: "Subscriptions", icon: "♥" },
+                        { label: "Playlists", icon: "▤" },
+                        { label: "Library", icon: "◷" }
+                    ]
                     delegate: ItemDelegate {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        text: modelData
                         onClicked: {
                             activeView = index
                         }
-                        contentItem: Text {
-                            text: modelData
-                            font.pixelSize: root.width < 520 ? 10 : 12
-                            color: activeView === index ? serviceAccent : "#6b7d75"
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                        contentItem: Column {
+                            spacing: 2
+                            anchors.centerIn: parent
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: modelData.icon
+                                font.pixelSize: root.width < 520 ? 19 : 21
+                                color: activeView === index ? serviceAccent : secondaryText
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: modelData.label
+                                font.pixelSize: root.width < 520 ? 10 : 12
+                                color: activeView === index ? serviceAccent : secondaryText
+                            }
                         }
                         background: Rectangle {
                             radius: 8
@@ -752,95 +1112,50 @@ ApplicationWindow {
         }
     }
 
-    property int activeView: 0
+    }
+
+    MediaPlayer {
+        id: mediaPlayer
+        autoPlay: false
+        volume: 0.8
+        onError: {
+            if (error !== MediaPlayer.NoError) {
+                upipeApp.status = errorString
+                upipeApp.stopPlayback()
+            }
+        }
+        onStatusChanged: {
+            if (status === MediaPlayer.EndOfMedia)
+                upipeApp.stopPlayback()
+        }
+    }
 
     Connections {
         target: upipeApp
         function onExtractedVideoChanged() { refreshDownloadFormats() }
         function onFeedResultsChanged() { searchResults = upipeApp.feedResults }
+        function onPlaybackSourceChanged() {
+            mediaPlayer.stop()
+            mediaPlayer.source = upipeApp.playbackSource
+        }
+        function onPlaybackStateChanged() {
+            if (upipeApp.playbackState === 1)
+                mediaPlayer.play()
+            else if (upipeApp.playbackState === 2)
+                mediaPlayer.pause()
+            else
+                mediaPlayer.stop()
+        }
     }
 
     Timer {
         interval: 1000
         repeat: true
-        running: playerDialog.opened && upipeApp.playbackState === 1
+        running: activeView === 6 && mediaPlayer.playbackState === MediaPlayer.PlayingState
         onTriggered: {
             if (selectedResult && selectedWatchMediaId.length > 0) {
                 upipeApp.saveWatchPosition(selectedService, selectedWatchMediaId, selectedResult.title, upipeApp.playbackPosition + 1)
             }
-        }
-    }
-
-    Dialog {
-        id: playerDialog
-        anchors.centerIn: parent
-        width: Math.min(root.width - 24, 720)
-        height: Math.min(root.height - 24, 520)
-        modal: true
-        title: selectedResult ? selectedResult.title : "Player"
-        background: Rectangle { radius: 12; color: isTrueBlack ? "#000000" : surfaceBackground; border.color: isDarkTheme ? "#334155" : "#d7dfdb" }
-
-        ColumnLayout {
-            anchors.fill: parent
-            spacing: 10
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: root.width < 520 ? 180 : 260
-                radius: 8
-                color: isTrueBlack ? "#000000" : "#111827"
-                clip: true
-
-                Image {
-                    anchors.fill: parent
-                    source: selectedResult && selectedResult.thumbnailUrl ? selectedResult.thumbnailUrl : ""
-                    fillMode: Image.PreserveAspectFit
-                    asynchronous: true
-                }
-
-                ProgressBar {
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.margins: 8
-                    visible: upipeApp.workInProgress
-                    indeterminate: true
-                }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: selectedResult ? (selectedResult.author || selectedResult.type) : ""
-                color: secondaryText
-                elide: Text.ElideRight
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Button { Layout.fillWidth: true; text: upipeApp.playbackState === 1 ? "Pause" : "Play"; onClicked: upipeApp.playbackState === 1 ? upipeApp.pausePlayback() : upipeApp.playMediaAsync(selectedService, selectedResult.id) }
-                Button { Layout.fillWidth: true; text: "Stop"; onClicked: upipeApp.stopPlayback() }
-                Button { Layout.fillWidth: true; text: "Queue"; onClicked: upipeApp.status = "Added to queue" }
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: upipeApp.workInProgress ? "Extracting and buffering..." : (upipeApp.playbackSource ? "Playback ready - " + upipeApp.playbackPosition + " sec" : upipeApp.status)
-                color: secondaryText
-                wrapMode: Text.Wrap
-            }
-
-            Text {
-                Layout.fillWidth: true
-                text: "Comments and statistics"
-                color: primaryText
-                font.bold: true
-            }
-            Label { Layout.fillWidth: true; text: "Comments are provider-dependent and will appear when supported."; color: secondaryText; wrapMode: Text.Wrap }
-        }
-
-        footer: DialogButtonBox {
-            Button { text: "Close"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
         }
     }
 
@@ -864,6 +1179,12 @@ ApplicationWindow {
                 id: formatPicker
                 Layout.fillWidth: true
                 enabled: downloadFormats.length > 0
+                palette.text: primaryText
+                palette.button: surfaceBackground
+                palette.buttonText: primaryText
+                palette.base: surfaceBackground
+                palette.highlight: serviceAccent
+                background: Rectangle { radius: 6; color: surfaceBackground; border.color: isDarkTheme ? "#475569" : "#d7dfdb" }
                 model: downloadFormats.map(function(format) { return format.label })
                 onActivated: selectedFormatIndex = currentIndex
             }
@@ -872,6 +1193,13 @@ ApplicationWindow {
                 id: downloadFileName
                 Layout.fillWidth: true
                 placeholderText: "File name"
+                placeholderTextColor: secondaryText
+                color: primaryText
+                background: Rectangle {
+                    radius: 6
+                    color: surfaceBackground
+                    border.color: downloadFileName.activeFocus ? serviceAccent : (isDarkTheme ? "#475569" : "#d7dfdb")
+                }
             }
 
             RowLayout {
@@ -890,6 +1218,13 @@ ApplicationWindow {
         }
 
         footer: DialogButtonBox {
+            palette.window: pageBackground
+            palette.windowText: primaryText
+            palette.base: surfaceBackground
+            palette.text: primaryText
+            palette.button: surfaceBackground
+            palette.buttonText: primaryText
+            palette.highlight: serviceAccent
             Button {
                 text: "Download"
                 enabled: downloadFormats.length > 0
@@ -913,289 +1248,4 @@ ApplicationWindow {
         }
     }
 
-/* Legacy hidden desktop shell retained temporarily for migration reference.
-    RowLayout {
-        visible: false
-        anchors.fill: parent
-        spacing: 0
-
-        Rectangle {
-            Layout.preferredWidth: root.width >= 820 ? 220 : 170
-            Layout.fillHeight: true
-            color: "#172126"
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 16
-                spacing: 12
-
-                Text {
-                    text: upipeApp.appName
-                    color: "#f7faf9"
-                    font.pixelSize: 24
-                    font.bold: true
-                }
-
-                Text {
-                    text: "Library"
-                    color: "#8fa69f"
-                    font.pixelSize: 12
-                    font.capitalization: Font.AllUppercase
-                }
-
-                ComboBox {
-                    id: servicePicker
-                    Layout.fillWidth: true
-                    model: ["youtube", "youtube_music", "soundcloud", "peertube", "bandcamp", "mediaccc"]
-                    onActivated: selectedService = currentText
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 1
-                    color: "#33443e"
-                }
-
-                Text {
-                    text: "Recent searches"
-                    color: "#c7d3ce"
-                    font.pixelSize: 13
-                    font.bold: true
-                }
-
-                ListView {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 4
-                    clip: true
-                    model: upipeApp.recentSearches
-
-                    delegate: ItemDelegate {
-                        width: ListView.view.width
-                        text: modelData
-                        onClicked: {
-                            searchInput.text = modelData
-                            runSearch()
-                        }
-                        contentItem: Text {
-                            text: modelData
-                            color: "#dce7e2"
-                            elide: Text.ElideRight
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                        background: Rectangle {
-                            radius: 4
-                            color: parent.hovered ? "#263b34" : "transparent"
-                        }
-                    }
-                }
-
-                Text {
-                    text: upipeApp.status
-                    Layout.fillWidth: true
-                    color: "#b8c8c1"
-                    font.pixelSize: 12
-                    wrapMode: Text.Wrap
-                }
-            }
-        }
-
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            spacing: 0
-
-            Rectangle {
-                Layout.fillWidth: true
-                Layout.preferredHeight: 86
-                color: "#ffffff"
-
-                RowLayout {
-                    anchors.fill: parent
-                    anchors.leftMargin: 24
-                    anchors.rightMargin: 24
-                    spacing: 12
-
-                    TextField {
-                        id: legacySearchInput
-                        Layout.fillWidth: true
-                        placeholderText: "Search " + selectedService
-                        selectByMouse: true
-                        onAccepted: runSearch()
-                    }
-
-                    Button {
-                        text: "Search"
-                        implicitWidth: 96
-                        onClicked: runSearch()
-                    }
-                }
-            }
-
-            SplitView {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                orientation: Qt.Horizontal
-
-                ListView {
-                    SplitView.fillWidth: true
-                    SplitView.minimumWidth: 320
-                    clip: true
-                    spacing: 8
-                    leftMargin: 24
-                    rightMargin: 24
-                    topMargin: 16
-                    bottomMargin: 16
-                    model: searchResults
-
-                    delegate: ItemDelegate {
-                        width: ListView.view.width
-                        height: 74
-                        onClicked: selectResult(modelData)
-
-                        contentItem: RowLayout {
-                            spacing: 12
-
-                            Rectangle {
-                                Layout.preferredWidth: 52
-                                Layout.preferredHeight: 52
-                                radius: 6
-                                color: selectedResult === modelData ? "#0f766e" : "#dce5e1"
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: modelData.title ? modelData.title.charAt(0).toUpperCase() : "?"
-                                    color: selectedResult === modelData ? "#ffffff" : "#52665e"
-                                    font.pixelSize: 20
-                                    font.bold: true
-                                }
-                            }
-
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 3
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: modelData.title
-                                    color: "#172126"
-                                    font.pixelSize: 15
-                                    font.bold: true
-                                    elide: Text.ElideRight
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: modelData.author || modelData.type
-                                    color: "#6b7d75"
-                                    font.pixelSize: 13
-                                    elide: Text.ElideRight
-                                }
-                            }
-                        }
-
-                        background: Rectangle {
-                            radius: 6
-                            color: selectedResult === modelData ? "#dcebe7" : "#ffffff"
-                            border.color: selectedResult === modelData ? "#65a89b" : "#dde5e1"
-                        }
-                    }
-
-                    Label {
-                        anchors.centerIn: parent
-                        visible: searchResults.length === 0
-                        text: "Search for media to begin"
-                        color: "#7a8b84"
-                    }
-                }
-
-                Rectangle {
-                    SplitView.preferredWidth: root.width >= 820 ? 280 : 220
-                    SplitView.minimumWidth: 220
-                    color: "#f7f9f8"
-
-                    ColumnLayout {
-                        anchors.fill: parent
-                        anchors.margins: 20
-                        spacing: 12
-
-                        Text {
-                            text: "Selected media"
-                            color: "#7a8b84"
-                            font.pixelSize: 12
-                            font.capitalization: Font.AllUppercase
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: selectedResult ? selectedResult.title : "Nothing selected"
-                            color: "#172126"
-                            font.pixelSize: 20
-                            font.bold: true
-                            wrapMode: Text.Wrap
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: selectedResult ? (selectedResult.author || selectedResult.type) : "Choose a result to inspect it."
-                            color: "#607169"
-                            wrapMode: Text.Wrap
-                        }
-
-                        Item { Layout.fillHeight: true }
-
-                        Button {
-                            Layout.fillWidth: true
-                            text: "Play"
-                            enabled: selectedResult !== null
-                            onClicked: playSelected()
-                        }
-
-                        Button {
-                            Layout.fillWidth: true
-                            text: "Download"
-                            enabled: selectedResult !== null
-                            onClicked: downloadSelected()
-                        }
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: 8
-
-                            Button {
-                                Layout.fillWidth: true
-                                text: "Pause"
-                                enabled: upipeApp.playbackState === 1
-                                onClicked: upipeApp.pausePlayback()
-                            }
-
-                            Button {
-                                Layout.fillWidth: true
-                                text: "Stop"
-                                enabled: upipeApp.playbackState !== 0
-                                onClicked: upipeApp.stopPlayback()
-                            }
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: upipeApp.playbackSource.length > 0
-                                ? "Playback ready"
-                                : "No active playback"
-                            color: "#607169"
-                            font.pixelSize: 12
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: upipeApp.pendingDownloadCount + " download queued"
-                            color: "#607169"
-                            font.pixelSize: 12
-                        }
-                    }
-                }
-            }
-        }
-    }
-*/
 }
