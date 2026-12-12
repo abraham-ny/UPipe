@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QUrlQuery>
+#include <algorithm>
 #include <thread>
 
 namespace
@@ -54,7 +55,7 @@ UPipeApplication::~UPipeApplication()
 UPipeApplication::UPipeApplication(QObject* parent)
     : QObject(parent)
     , m_appName(QStringLiteral("UPipe"))
-    , m_version(QStringLiteral("0.1.18"))
+    , m_version(QStringLiteral("0.1.20"))
     , m_status(QStringLiteral("Ready"))
 {
     initializeServices();
@@ -576,6 +577,79 @@ bool UPipeApplication::saveWatchPosition(const QString& serviceId, const QString
         emit watchHistoryChanged();
     }
     return saved;
+}
+
+bool UPipeApplication::deletePlaylist(int playlistId)
+{
+    const bool deleted = m_database.deletePlaylist(playlistId);
+    if (deleted) {
+        emit playlistsChanged();
+        emit playlistItemsChanged(playlistId);
+    }
+    return deleted;
+}
+
+QString UPipeApplication::addToPlaylist(int playlistId, const QVariantMap& media, const QString& newPlaylistName)
+{
+    int targetId = playlistId;
+    if (targetId < 0) {
+        if (newPlaylistName.trimmed().isEmpty()) {
+            return QStringLiteral("failed");
+        }
+        m_database.createPlaylist(newPlaylistName);
+        targetId = m_database.playlistIdByName(newPlaylistName);
+        emit playlistsChanged();
+        if (targetId < 0) {
+            return QStringLiteral("failed");
+        }
+    }
+
+    QVariantMap item;
+    item.insert(QStringLiteral("serviceId"), media.value(QStringLiteral("serviceId")));
+    item.insert(QStringLiteral("mediaId"), media.value(QStringLiteral("id")));
+    item.insert(QStringLiteral("title"), media.value(QStringLiteral("title")));
+    item.insert(QStringLiteral("author"), media.value(QStringLiteral("author")));
+    item.insert(QStringLiteral("url"), media.value(QStringLiteral("url")));
+    item.insert(QStringLiteral("thumbnailUrl"), media.value(QStringLiteral("thumbnailUrl")));
+    item.insert(QStringLiteral("durationSeconds"), media.value(QStringLiteral("durationSeconds")));
+
+    if (!m_database.addPlaylistItem(targetId, item)) {
+        const QVariantList existingItems = m_database.playlistItems(targetId);
+        const bool duplicate = std::any_of(existingItems.cbegin(), existingItems.cend(),
+                [&](const QVariant& existing) {
+                    const QVariantMap map = existing.toMap();
+                    return map.value(QStringLiteral("id")) == item.value(QStringLiteral("mediaId"))
+                        && map.value(QStringLiteral("serviceId")) == item.value(QStringLiteral("serviceId"));
+                });
+        return duplicate ? QStringLiteral("duplicate") : QStringLiteral("failed");
+    }
+    emit playlistsChanged();
+    emit playlistItemsChanged(targetId);
+    return QStringLiteral("added");
+}
+
+QVariantList UPipeApplication::playlistItems(int playlistId) const
+{
+    return m_database.playlistItems(playlistId);
+}
+
+bool UPipeApplication::removePlaylistItem(int playlistId, int itemId)
+{
+    const bool removed = m_database.removePlaylistItem(itemId);
+    if (removed) {
+        emit playlistsChanged();
+        emit playlistItemsChanged(playlistId);
+    }
+    return removed;
+}
+
+bool UPipeApplication::movePlaylistItem(int playlistId, int itemId, int delta)
+{
+    const bool moved = m_database.movePlaylistItem(itemId, delta);
+    if (moved) {
+        emit playlistItemsChanged(playlistId);
+    }
+    return moved;
 }
 
 bool UPipeApplication::createPlaylist(const QString& name)

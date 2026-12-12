@@ -1,6 +1,7 @@
 import QtQuick 2.12
 import QtQuick.Controls 2.12
 import QtQuick.Layouts 1.12
+import QtQuick.Window 2.12
 import QtMultimedia 5.12
 
 ApplicationWindow {
@@ -55,15 +56,92 @@ ApplicationWindow {
         searchSuggestions = suggestions
     }
 
-    function playSelected() {
+    // Results from a playlist carry their own serviceId; feed results use
+    // the service that is selected.
+    function mediaService(result) {
+        return result && result.serviceId ? result.serviceId : selectedService
+    }
+
+    function playSelected(keepQueue) {
         if (!selectedResult)
             return
 
+        if (!keepQueue)
+            clearQueue()
         selectedWatchMediaId = selectedResult.id
         loadedMediaId = selectedResult.id
         loadedTitle = selectedResult.title || ""
         activeView = 6
-        upipeApp.playMediaAsync(selectedService, selectedResult.id, selectedResult.url)
+        upipeApp.playMediaAsync(mediaService(selectedResult), selectedResult.id, selectedResult.url)
+    }
+
+    // Playlist playback: a copy of the playlist's items, played in order.
+    property var playQueue: []
+    property int playQueueIndex: -1
+    property string playQueueName: ""
+    property int playQueuePlaylistId: -1
+    readonly property bool queueActive: playQueueIndex >= 0 && playQueueIndex < playQueue.length
+
+    function clearQueue() {
+        playQueue = []
+        playQueueIndex = -1
+        playQueueName = ""
+        playQueuePlaylistId = -1
+    }
+
+    function playPlaylist(playlistId, name, items, startIndex) {
+        if (!items || items.length === 0)
+            return
+        playQueue = items.slice()
+        playQueueName = name
+        playQueuePlaylistId = playlistId
+        playQueueAt(startIndex || 0)
+    }
+
+    function playQueueAt(index) {
+        if (index < 0 || index >= playQueue.length)
+            return
+        playQueueIndex = index
+        selectedResult = playQueue[index]
+        playSelected(true)
+    }
+
+    // Keep the queue in step when the playing playlist is edited.
+    function syncQueue(playlistId, items) {
+        if (!queueActive || playlistId !== playQueuePlaylistId)
+            return
+        playQueue = items.slice()
+        let index = -1
+        for (let i = 0; i < items.length; ++i) {
+            if (items[i].id === loadedMediaId) {
+                index = i
+                break
+            }
+        }
+        if (index >= 0)
+            playQueueIndex = index
+        else if (items.length === 0)
+            clearQueue()
+        else
+            playQueueIndex = Math.min(playQueueIndex, items.length - 1)
+    }
+
+    function addSelectedToPlaylist() {
+        if (!selectedResult || selectedResult.local)
+            return
+        playlistPickerDialog.media = Object.assign({}, selectedResult, { serviceId: mediaService(selectedResult) })
+        playlistPickerDialog.open()
+    }
+
+    // Playlists page: the playlist that is open (-1: the list of playlists).
+    property int openPlaylistId: -1
+    property string openPlaylistName: ""
+    property var openPlaylistItems: []
+
+    function openPlaylist(playlistId, name) {
+        openPlaylistId = playlistId
+        openPlaylistName = name
+        openPlaylistItems = upipeApp.playlistItems(playlistId)
     }
 
     function downloadSelected() {
@@ -72,7 +150,7 @@ ApplicationWindow {
 
         downloadFileName.text = selectedResult.title.replace(/[\\/:*?"<>|]/g, "_")
         downloadDialog.open()
-        upipeApp.extractVideoAsync(selectedService, selectedResult.id, selectedResult.url)
+        upipeApp.extractVideoAsync(mediaService(selectedResult), selectedResult.id, selectedResult.url)
     }
 
     function formatPlaybackTime(milliseconds) {
@@ -280,8 +358,9 @@ ApplicationWindow {
 
     function playSavedFile(file) {
         const title = file.name.replace(/\.[^.]+$/, "")
+        clearQueue()
         selectedResult = { id: file.path, title: title, author: "Downloaded file", type: "video",
-                           url: "", thumbnailUrl: "" }
+                           url: "", thumbnailUrl: "", local: true }
         selectedWatchMediaId = ""
         loadedMediaId = file.path
         loadedTitle = title
@@ -296,7 +375,51 @@ ApplicationWindow {
         interval: 1000
         onTriggered: refreshSavedFiles()
     }
-    onActiveViewChanged: if (activeView === 1) refreshSavedFiles()
+    Connections {
+        target: upipeApp
+        function onPlaylistItemsChanged(playlistId) {
+            const items = upipeApp.playlistItems(playlistId)
+            if (playlistId === openPlaylistId)
+                openPlaylistItems = items
+            syncQueue(playlistId, items)
+        }
+        function onPlaylistsChanged() {
+            if (openPlaylistId < 0)
+                return
+            const lists = upipeApp.playlists
+            for (let i = 0; i < lists.length; ++i)
+                if (lists[i].id === openPlaylistId)
+                    return
+            openPlaylistId = -1 // deleted
+        }
+    }
+
+    onActiveViewChanged: {
+        if (activeView === 1)
+            refreshSavedFiles()
+        if (activeView !== 6 && playerFullScreen)
+            setPlayerFullScreen(false)
+    }
+
+    // Full-screen player: hides the page around the video and, with
+    // Window.FullScreen, the phone's status bar.
+    property bool playerFullScreen: false
+    property int windowVisibilityBeforeFullScreen: Window.AutomaticVisibility
+
+    function setPlayerFullScreen(on) {
+        if (on === playerFullScreen)
+            return
+        if (on) {
+            windowVisibilityBeforeFullScreen = root.visibility
+            root.visibility = Window.FullScreen
+        } else {
+            root.visibility = windowVisibilityBeforeFullScreen === Window.FullScreen
+                ? Window.AutomaticVisibility : windowVisibilityBeforeFullScreen
+        }
+        playerFullScreen = on
+        if (on)
+            fullScreenControls.show()
+    }
 
     function downloadsSummary() {
         const tasks = runningDownloads
@@ -408,6 +531,16 @@ ApplicationWindow {
                 extension: extension
             })
         }
+        // Mixed video + audio first (what most people want), then audio only,
+        // then video only.
+        const order = { muxed: 0, audio: 1, video: 2 }
+        const sorted = []
+        for (let k = 0; k <= 2; ++k)
+            for (let i = 0; i < formats.length; ++i)
+                if (order[formats[i].kind] === k)
+                    sorted.push(formats[i])
+        formats.length = 0
+        Array.prototype.push.apply(formats, sorted)
         downloadFormats = formats
         selectedFormatIndex = 0
         for (let i = 0; i < formats.length; ++i) {
@@ -968,6 +1101,7 @@ ApplicationWindow {
                                     Layout.preferredWidth: 3
                                     implicitHeight: 50
                                     glyph: "\u25b6"
+                                    font.pixelSize: root.width < 520 ? 14 : 16
                                     text: selectedIsLoaded ? "Open player"
                                         : (playerBusy ? "Play this instead" : "Play")
                                     onClicked: selectedIsLoaded ? activeView = 6 : playSelected()
@@ -977,9 +1111,21 @@ ApplicationWindow {
                                     Layout.preferredWidth: 2
                                     implicitHeight: 50
                                     primary: false
+                                    font.pixelSize: root.width < 520 ? 14 : 16
                                     glyph: selectedDownload && selectedDownload.state === "finished" ? "\u2713" : "\u2193"
                                     text: selectedDownload && selectedDownload.state === "finished" ? "Saved" : "Download"
                                     onClicked: downloadSelected()
+                                }
+                                AccentButton {
+                                    Layout.fillWidth: true
+                                    Layout.preferredWidth: 2
+                                    implicitHeight: 50
+                                    primary: false
+                                    visible: selectedResult !== null && !selectedResult.local
+                                    font.pixelSize: root.width < 520 ? 14 : 16
+                                    glyph: "+"
+                                    text: "Playlist"
+                                    onClicked: addSelectedToPlaylist()
                                 }
                             }
                         }
@@ -1160,6 +1306,7 @@ ApplicationWindow {
 
                         RowLayout {
                             Layout.fillWidth: true
+                            visible: openPlaylistId < 0
                             TextField {
                                 id: playlistNameInput
                                 Layout.fillWidth: true
@@ -1185,19 +1332,179 @@ ApplicationWindow {
                         ListView {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
+                            visible: openPlaylistId < 0
                             clip: true
+                            spacing: 6
                             model: upipeApp.playlists
                             delegate: ItemDelegate {
                                 width: ListView.view.width
-                                contentItem: Text { text: modelData.name; color: primaryText; font.bold: true }
-                                onClicked: upipeApp.status = modelData.name
+                                height: 64
+                                background: Rectangle {
+                                    radius: 10
+                                    color: surfaceBackground
+                                    border.width: modelData.id === playQueuePlaylistId && queueActive ? 3 : 1
+                                    border.color: modelData.id === playQueuePlaylistId && queueActive
+                                        ? serviceAccent : (isDarkTheme ? "#334155" : "#d7dfdb")
+                                }
+                                contentItem: RowLayout {
+                                    spacing: 10
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: modelData.name
+                                            color: primaryText
+                                            font.bold: true
+                                            font.pixelSize: 16
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: (modelData.itemCount === 1 ? "1 item" : modelData.itemCount + " items")
+                                                + (modelData.id === playQueuePlaylistId && queueActive ? "  \u00b7  \u25b6 playing" : "")
+                                            color: secondaryText
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                    Text { text: "\u203a"; color: serviceAccent; font.pixelSize: 26; font.bold: true }
+                                }
+                                onClicked: openPlaylist(modelData.id, modelData.name)
+                            }
+                        }
+
+                        // One playlist: play it, reorder and remove items.
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            visible: openPlaylistId >= 0
+                            spacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Button {
+                                    text: "\u2039 Playlists"
+                                    onClicked: openPlaylistId = -1
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: openPlaylistName
+                                    color: primaryText
+                                    font.bold: true
+                                    font.pixelSize: 18
+                                    elide: Text.ElideRight
+                                }
+                                Button {
+                                    text: "Delete"
+                                    onClicked: deletePlaylistDialog.open()
+                                }
+                            }
+
+                            AccentButton {
+                                Layout.fillWidth: true
+                                glyph: "\u25b6"
+                                text: openPlaylistItems.length === 0 ? "Playlist is empty"
+                                    : "Play all (" + openPlaylistItems.length + ")"
+                                enabled: openPlaylistItems.length > 0
+                                onClicked: playPlaylist(openPlaylistId, openPlaylistName, openPlaylistItems, 0)
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                visible: openPlaylistItems.length === 0
+                                text: "Add videos with \"+ Playlist\" on the selected video in the feed."
+                                color: secondaryText
+                                wrapMode: Text.Wrap
+                            }
+
+                            ListView {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                clip: true
+                                spacing: 6
+                                // A count keeps the delegates (and their buttons) alive
+                                // across refreshes.
+                                model: openPlaylistItems.length
+                                delegate: Rectangle {
+                                    readonly property var item: openPlaylistItems[index] || ({})
+                                    readonly property bool isCurrent: queueActive
+                                        && playQueuePlaylistId === openPlaylistId
+                                        && item.id === loadedMediaId
+                                    width: ListView.view.width
+                                    height: 72
+                                    radius: 10
+                                    color: isCurrent ? serviceAccentSoft : surfaceBackground
+                                    border.width: isCurrent ? 3 : 1
+                                    border.color: isCurrent ? serviceAccent : (isDarkTheme ? "#334155" : "#d7dfdb")
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 6
+                                        spacing: 6
+
+                                        // Tapping the title plays from this item on.
+                                        Item {
+                                            Layout.fillWidth: true
+                                            Layout.fillHeight: true
+                                            ColumnLayout {
+                                                anchors.fill: parent
+                                                anchors.topMargin: 8
+                                                anchors.bottomMargin: 8
+                                                spacing: 2
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: (isCurrent ? "\u25b6 " : (index + 1) + ". ") + (item.title || "")
+                                                    color: isCurrent ? (isDarkTheme ? "#111827" : primaryText) : primaryText
+                                                    font.bold: true
+                                                    font.pixelSize: 14
+                                                    elide: Text.ElideRight
+                                                }
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    text: (item.author || item.serviceId || "")
+                                                        + (item.durationSeconds > 0 ? "  \u00b7  " + formatPlaybackTime(item.durationSeconds * 1000) : "")
+                                                    color: isCurrent ? (isDarkTheme ? "#334155" : secondaryText) : secondaryText
+                                                    font.pixelSize: 12
+                                                    elide: Text.ElideRight
+                                                }
+                                            }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                onClicked: playPlaylist(openPlaylistId, openPlaylistName, openPlaylistItems, index)
+                                            }
+                                        }
+                                        Button {
+                                            implicitWidth: 44
+                                            text: "\u25b2"
+                                            enabled: index > 0
+                                            onClicked: upipeApp.movePlaylistItem(openPlaylistId, item.itemId, -1)
+                                        }
+                                        Button {
+                                            implicitWidth: 44
+                                            text: "\u25bc"
+                                            enabled: index < openPlaylistItems.length - 1
+                                            onClicked: upipeApp.movePlaylistItem(openPlaylistId, item.itemId, 1)
+                                        }
+                                        Button {
+                                            implicitWidth: 44
+                                            text: "\u2715"
+                                            onClicked: {
+                                                const title = item.title
+                                                if (upipeApp.removePlaylistItem(openPlaylistId, item.itemId))
+                                                    showToast("Removed from " + openPlaylistName + ": " + title)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
 
                         Label {
                             Layout.fillWidth: true
-                            visible: upipeApp.playlists.length === 0
-                            text: "No playlists yet"
+                            visible: openPlaylistId < 0 && upipeApp.playlists.length === 0
+                            text: "No playlists yet. Create one above, or tap \"+ Playlist\" on a video."
                             color: secondaryText
                             horizontalAlignment: Text.AlignHCenter
                         }
@@ -1401,10 +1708,11 @@ ApplicationWindow {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: root.width < 520 ? 12 : 24
-                spacing: 10
+                anchors.margins: playerFullScreen ? 0 : (root.width < 520 ? 12 : 24)
+                spacing: playerFullScreen ? 0 : 10
 
                 RowLayout {
+                    visible: !playerFullScreen
                     Layout.fillWidth: true
 
                     Button {
@@ -1440,14 +1748,143 @@ ApplicationWindow {
                     }
                 }
 
+                // Playlist playback: position and previous/next.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: queueActive && !playerFullScreen
+                    spacing: 8
+                    AccentButton {
+                        primary: false
+                        implicitHeight: 40
+                        font.pixelSize: 14
+                        text: "\u23ee Prev"
+                        enabled: playQueueIndex > 0
+                        onClicked: playQueueAt(playQueueIndex - 1)
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: "Playlist: " + playQueueName + "  \u00b7  " + (playQueueIndex + 1) + " / " + playQueue.length
+                        color: primaryText
+                        font.bold: true
+                        font.pixelSize: 13
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                    }
+                    AccentButton {
+                        primary: false
+                        implicitHeight: 40
+                        font.pixelSize: 14
+                        text: "Next \u23ed"
+                        enabled: playQueueIndex + 1 < playQueue.length
+                        onClicked: playQueueAt(playQueueIndex + 1)
+                    }
+                }
+
                 Rectangle {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.minimumHeight: 160
                     Layout.preferredHeight: root.height * 0.52
                     color: "#000000"
-                    radius: 8
+                    radius: playerFullScreen ? 0 : 8
                     clip: true
+
+                    // In full screen a tap shows the controls for a few seconds.
+                    MouseArea {
+                        anchors.fill: parent
+                        z: 4
+                        enabled: playerFullScreen
+                        onClicked: fullScreenControls.show()
+                    }
+
+                    // Full-screen toggle in the corner of the video.
+                    Rectangle {
+                        z: 6
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 8
+                        width: fullScreenLabel.implicitWidth + 24
+                        height: 36
+                        radius: 18
+                        color: "#a6000000"
+                        visible: !playerFullScreen || fullScreenControls.shown
+                        Text {
+                            id: fullScreenLabel
+                            anchors.centerIn: parent
+                            text: playerFullScreen ? "\u2715  Exit full screen" : "Full screen"
+                            color: "#ffffff"
+                            font.pixelSize: 13
+                            font.bold: true
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: setPlayerFullScreen(!playerFullScreen)
+                        }
+                    }
+
+                    Rectangle {
+                        id: fullScreenControls
+                        property bool shown: false
+                        function show() {
+                            shown = true
+                            fullScreenHide.restart()
+                        }
+                        z: 6
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 76
+                        color: "#a6000000"
+                        visible: playerFullScreen && shown
+                        Timer {
+                            id: fullScreenHide
+                            interval: 4000
+                            onTriggered: fullScreenControls.shown = false
+                        }
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 8
+                            Text {
+                                text: formatPlaybackTime(lastPosition) + " / " + formatPlaybackTime(mediaPlayer.duration)
+                                color: "#ffffff"
+                                font.pixelSize: 13
+                                font.bold: true
+                            }
+                            Item { Layout.fillWidth: true }
+                            AccentButton {
+                                primary: false
+                                font.pixelSize: 14
+                                text: "\u221210s"
+                                enabled: canSeek
+                                onClicked: {
+                                    seekTo(lastPosition - 10000)
+                                    fullScreenControls.show()
+                                }
+                            }
+                            AccentButton {
+                                glyph: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "\u275a\u275a" : "\u25b6"
+                                text: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "Pause" : "Play"
+                                onClicked: {
+                                    if (mediaPlayer.playbackState === MediaPlayer.PlayingState)
+                                        upipeApp.pausePlayback()
+                                    else
+                                        upipeApp.resumePlayback()
+                                    fullScreenControls.show()
+                                }
+                            }
+                            AccentButton {
+                                primary: false
+                                font.pixelSize: 14
+                                text: "+10s"
+                                enabled: canSeek
+                                onClicked: {
+                                    seekTo(lastPosition + 10000)
+                                    fullScreenControls.show()
+                                }
+                            }
+                        }
+                    }
 
                     // Thumbnail until playback starts. Ubuntu Touch's media-hub plugin
                     // never emits videoAvailableChanged, so mediaPlayer.hasVideo stays
@@ -1517,6 +1954,7 @@ ApplicationWindow {
                 }
 
                 RowLayout {
+                    visible: !playerFullScreen
                     Layout.fillWidth: true
                     Text { text: formatPlaybackTime(lastPosition); color: secondaryText }
                     Slider {
@@ -1542,6 +1980,7 @@ ApplicationWindow {
                 }
 
                 Text {
+                    visible: !playerFullScreen
                     Layout.fillWidth: true
                     text: playbackDetails()
                     color: secondaryText
@@ -1550,6 +1989,7 @@ ApplicationWindow {
                 }
 
                 RowLayout {
+                    visible: !playerFullScreen
                     Layout.fillWidth: true
                     // Buttons share the row equally; at their natural widths four
                     // buttons are wider than a phone screen and pushed the whole
@@ -1604,14 +2044,14 @@ ApplicationWindow {
                 // slider could never work there. Point to the volume keys instead.
                 Text {
                     Layout.fillWidth: true
-                    visible: Qt.platform.pluginName === "ubuntumirclient"
+                    visible: !playerFullScreen && Qt.platform.pluginName === "ubuntumirclient"
                     text: "Volume: use the phone's volume buttons"
                     color: secondaryText
                 }
 
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: Qt.platform.pluginName !== "ubuntumirclient"
+                    visible: !playerFullScreen && Qt.platform.pluginName !== "ubuntumirclient"
                     Text { text: "Volume"; color: secondaryText }
                     Slider {
                         id: volumeSlider
@@ -1631,6 +2071,7 @@ ApplicationWindow {
                 }
 
                 Label {
+                    visible: !playerFullScreen
                     Layout.fillWidth: true
                     text: mediaPlayer.error !== MediaPlayer.NoError
                         ? mediaPlayer.errorString
@@ -1651,7 +2092,7 @@ ApplicationWindow {
             readonly property bool showProgress: current !== null && current.state === "downloading"
             Layout.fillWidth: true
             Layout.preferredHeight: 58
-            visible: activeView !== 1 && (showProgress || downloadNotice.length > 0)
+            visible: activeView !== 1 && !playerFullScreen && (showProgress || downloadNotice.length > 0)
             color: downloadNoticeFailed && !showProgress ? "#dc2626" : primaryText
 
             MouseArea {
@@ -1788,8 +2229,17 @@ ApplicationWindow {
             }
         }
         onStatusChanged: {
-            if (status === MediaPlayer.EndOfMedia)
-                upipeApp.stopPlayback()
+            if (status === MediaPlayer.EndOfMedia) {
+                if (queueActive && playQueueIndex + 1 < playQueue.length) {
+                    playQueueAt(playQueueIndex + 1)
+                } else {
+                    upipeApp.stopPlayback()
+                    if (queueActive) {
+                        showToast("\u2713 Playlist finished: " + playQueueName)
+                        clearQueue()
+                    }
+                }
+            }
         }
     }
 
@@ -1889,6 +2339,125 @@ ApplicationWindow {
             if (file && upipeApp.deleteDownloadedFile(file.path))
                 upipeApp.status = "Deleted " + file.name
             refreshSavedFiles()
+        }
+    }
+
+    Dialog {
+        id: playlistPickerDialog
+        property var media: null
+        anchors.centerIn: parent
+        width: Math.min(root.width - 24, 520)
+        height: Math.min(root.height - 24, 480)
+        modal: true
+        title: "Add to playlist"
+        standardButtons: Dialog.Cancel
+        background: Rectangle { radius: 12; color: isTrueBlack ? "#000000" : surfaceBackground; border.color: isDarkTheme ? "#334155" : "#d7dfdb" }
+        onOpened: newPlaylistField.text = ""
+
+        function addTo(playlistId, name) {
+            const result = upipeApp.addToPlaylist(playlistId, media, playlistId < 0 ? name : "")
+            if (result === "added")
+                showToast("\u2713 Added to " + name)
+            else if (result === "duplicate")
+                showToast("Already in " + name)
+            else
+                showToast("\u26a0 Could not add to the playlist")
+            close()
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                text: playlistPickerDialog.media ? playlistPickerDialog.media.title : ""
+                color: secondaryText
+                elide: Text.ElideRight
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 4
+                model: upipeApp.playlists
+                delegate: ItemDelegate {
+                    width: ListView.view.width
+                    height: 52
+                    background: Rectangle {
+                        radius: 8
+                        color: parent.down ? serviceAccentSoft : panelBackground
+                        border.color: isDarkTheme ? "#334155" : "#d7dfdb"
+                    }
+                    contentItem: RowLayout {
+                        Text {
+                            Layout.fillWidth: true
+                            text: "+  " + modelData.name
+                            color: primaryText
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            text: modelData.itemCount === 1 ? "1 item" : modelData.itemCount + " items"
+                            color: secondaryText
+                            font.pixelSize: 12
+                        }
+                    }
+                    onClicked: playlistPickerDialog.addTo(modelData.id, modelData.name)
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: upipeApp.playlists.length === 0
+                text: "No playlists yet. Create one:"
+                color: secondaryText
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                TextField {
+                    id: newPlaylistField
+                    Layout.fillWidth: true
+                    placeholderText: "New playlist name"
+                    placeholderTextColor: secondaryText
+                    color: primaryText
+                    background: Rectangle {
+                        radius: 6
+                        color: surfaceBackground
+                        border.color: newPlaylistField.activeFocus ? serviceAccent : (isDarkTheme ? "#475569" : "#d7dfdb")
+                    }
+                }
+                AccentButton {
+                    glyph: "+"
+                    text: "Create"
+                    font.pixelSize: 14
+                    enabled: newPlaylistField.text.trim().length > 0
+                    onClicked: playlistPickerDialog.addTo(-1, newPlaylistField.text.trim())
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: deletePlaylistDialog
+        anchors.centerIn: parent
+        width: Math.min(root.width - 24, 520)
+        modal: true
+        title: "Delete playlist?"
+        standardButtons: Dialog.Yes | Dialog.Cancel
+        background: Rectangle { radius: 12; color: isTrueBlack ? "#000000" : surfaceBackground; border.color: isDarkTheme ? "#334155" : "#d7dfdb" }
+        Text {
+            width: parent.width
+            wrapMode: Text.Wrap
+            color: primaryText
+            text: openPlaylistName + "\n\nThe playlist and its list of videos are removed. Downloaded files are kept."
+        }
+        onAccepted: {
+            const id = openPlaylistId
+            const name = openPlaylistName
+            if (playQueuePlaylistId === id)
+                clearQueue()
+            if (upipeApp.deletePlaylist(id))
+                showToast("Deleted playlist " + name)
+            openPlaylistId = -1
         }
     }
 

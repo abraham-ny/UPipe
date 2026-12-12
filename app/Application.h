@@ -81,6 +81,15 @@ public:
     Q_INVOKABLE bool addSubscription(const QString& serviceId, const QString& channelId, const QString& name);
     Q_INVOKABLE bool removeSubscription(const QString& serviceId, const QString& channelId);
     Q_INVOKABLE bool createPlaylist(const QString& name);
+    Q_INVOKABLE bool deletePlaylist(int playlistId);
+    // media: a feed result map (id, title, author, url, thumbnailUrl,
+    // durationSeconds) plus serviceId. playlistId < 0 with newPlaylistName
+    // creates the playlist first. Returns "added", "duplicate" or "failed".
+    Q_INVOKABLE QString addToPlaylist(int playlistId, const QVariantMap& media,
+                                      const QString& newPlaylistName = QString());
+    Q_INVOKABLE QVariantList playlistItems(int playlistId) const;
+    Q_INVOKABLE bool removePlaylistItem(int playlistId, int itemId);
+    Q_INVOKABLE bool movePlaylistItem(int playlistId, int itemId, int delta);
     Q_INVOKABLE bool saveWatchPosition(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds);
     int playbackPosition() const;
     Q_INVOKABLE void extractVideoAsync(const QString& serviceId, const QString& mediaId, const QString& mediaUrl = QString());
@@ -111,6 +120,7 @@ signals:
     void feedResultsChanged();
     void subscriptionsChanged();
     void playlistsChanged();
+    void playlistItemsChanged(int playlistId);
     void watchHistoryChanged();
     void playbackPositionChanged();
 

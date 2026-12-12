@@ -26,7 +26,19 @@ public:
     bool removeSubscription(const QString& serviceId, const QString& channelId);
 
     bool createPlaylist(const QString& name);
+    // id, name and itemCount of every playlist, newest first.
     QVariantList playlists() const;
+    int playlistIdByName(const QString& name) const;
+    bool deletePlaylist(int playlistId);
+
+    // item: serviceId, mediaId, title, author, url, thumbnailUrl,
+    // durationSeconds. Returns false if the media is already in the playlist.
+    bool addPlaylistItem(int playlistId, const QVariantMap& item);
+    // Items in play order, each with its row id as "itemId".
+    QVariantList playlistItems(int playlistId) const;
+    bool removePlaylistItem(int itemId);
+    // delta -1 moves the item up one place, +1 down.
+    bool movePlaylistItem(int itemId, int delta);
 
     bool saveWatchHistory(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds);
     QVariantList watchHistory() const;

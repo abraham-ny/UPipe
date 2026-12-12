@@ -26,6 +26,7 @@ private slots:
     void appPlaybackAndDownloadIntegration();
     void subscriptionAndPlaylistRoundTrip();
     void watchHistoryRoundTrip();
+    void playlistItemsAddMoveRemove();
 };
 
 void DatabaseManagerTest::settingsAndHistoryRoundTrip()
@@ -192,6 +193,59 @@ void DatabaseManagerTest::subscriptionAndPlaylistRoundTrip()
     QCOMPARE(db.subscriptions().size(), 1);
     QVERIFY(db.createPlaylist(QStringLiteral("Favorites")));
     QCOMPARE(db.playlists().size(), 1);
+}
+
+void DatabaseManagerTest::playlistItemsAddMoveRemove()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+    DatabaseManager db;
+    QVERIFY(db.open(tempDir.path() + QStringLiteral("/playlists.db")));
+    QVERIFY(db.createPlaylist(QStringLiteral("Mix")));
+    const int playlistId = db.playlistIdByName(QStringLiteral("Mix"));
+    QVERIFY(playlistId >= 0);
+
+    auto media = [](const QString& id) {
+        QVariantMap item;
+        item.insert(QStringLiteral("serviceId"), QStringLiteral("youtube"));
+        item.insert(QStringLiteral("mediaId"), id);
+        item.insert(QStringLiteral("title"), QStringLiteral("Title ") + id);
+        item.insert(QStringLiteral("durationSeconds"), 61);
+        return item;
+    };
+    QVERIFY(db.addPlaylistItem(playlistId, media(QStringLiteral("a"))));
+    QVERIFY(db.addPlaylistItem(playlistId, media(QStringLiteral("b"))));
+    QVERIFY(db.addPlaylistItem(playlistId, media(QStringLiteral("c"))));
+    QVERIFY(!db.addPlaylistItem(playlistId, media(QStringLiteral("b")))); // duplicate
+
+    auto ids = [&]() {
+        QStringList result;
+        for (const QVariant& item : db.playlistItems(playlistId)) {
+            result.append(item.toMap().value(QStringLiteral("id")).toString());
+        }
+        return result;
+    };
+    QCOMPARE(ids(), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+    QCOMPARE(db.playlists().first().toMap().value(QStringLiteral("itemCount")).toInt(), 3);
+    QCOMPARE(db.playlistItems(playlistId).first().toMap().value(QStringLiteral("durationSeconds")).toInt(), 61);
+
+    const int itemC = db.playlistItems(playlistId).at(2).toMap().value(QStringLiteral("itemId")).toInt();
+    QVERIFY(db.movePlaylistItem(itemC, -1));
+    QCOMPARE(ids(), (QStringList{QStringLiteral("a"), QStringLiteral("c"), QStringLiteral("b")}));
+    QVERIFY(db.movePlaylistItem(itemC, -1));
+    QVERIFY(!db.movePlaylistItem(itemC, -1)); // already first
+    QCOMPARE(ids(), (QStringList{QStringLiteral("c"), QStringLiteral("a"), QStringLiteral("b")}));
+
+    const int itemA = db.playlistItems(playlistId).at(1).toMap().value(QStringLiteral("itemId")).toInt();
+    QVERIFY(db.removePlaylistItem(itemA));
+    QCOMPARE(ids(), (QStringList{QStringLiteral("c"), QStringLiteral("b")}));
+    const int itemB = db.playlistItems(playlistId).at(1).toMap().value(QStringLiteral("itemId")).toInt();
+    QVERIFY(db.movePlaylistItem(itemB, -1)); // positions stay contiguous after removal
+    QCOMPARE(ids(), (QStringList{QStringLiteral("b"), QStringLiteral("c")}));
+
+    QVERIFY(db.deletePlaylist(playlistId));
+    QVERIFY(db.playlists().isEmpty());
+    QVERIFY(db.playlistItems(playlistId).isEmpty());
 }
 
 void DatabaseManagerTest::watchHistoryRoundTrip()
