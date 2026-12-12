@@ -113,7 +113,7 @@ void YouTubeServiceTest::extractsArbitraryMediaUrl()
     QCOMPARE(video.id, QStringLiteral("provider-video"));
     QFile capturedArguments(capturePath);
     QVERIFY(capturedArguments.open(QIODevice::ReadOnly | QIODevice::Text));
-    const QStringList arguments = QString::fromUtf8(capturedArguments.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    const QStringList arguments = QString::fromUtf8(capturedArguments.readAll()).trimmed().split(QLatin1Char('\n'));
     QVERIFY(!arguments.isEmpty());
     QCOMPARE(arguments.last(), mediaUrl);
 }

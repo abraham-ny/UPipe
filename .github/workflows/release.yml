@@ -80,8 +80,11 @@ jobs:
         env:
           TARGET_ARCH: ${{ matrix.arch }}
         run: |
-          mkdir -p dist
-          clickable build --arch "$TARGET_ARCH" --output "$PWD/dist/UPipe-${TARGET_ARCH}.click"
+          mkdir -p dist/clickable
+          clickable build --arch "$TARGET_ARCH" --non-interactive --output "$PWD/dist/clickable"
+          package_path="$(find "$PWD/dist/clickable" -maxdepth 1 -type f -name '*.click' -print -quit)"
+          test -n "$package_path"
+          mv "$package_path" "$PWD/dist/UPipe-${TARGET_ARCH}.click"
           test -s "dist/UPipe-${TARGET_ARCH}.click"
 
       - name: Upload package artifact

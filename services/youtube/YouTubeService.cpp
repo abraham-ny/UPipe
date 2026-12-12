@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QUrl>
+#include <QVariant>
 
 QString YouTubeService::serviceName() const
 {
