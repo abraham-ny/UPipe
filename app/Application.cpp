@@ -263,9 +263,15 @@ QVariantMap UPipeApplication::extractVideo(const QString& serviceId, const QStri
         return result;
     }
 
-    if (serviceId == QStringLiteral("youtube")) {
+    const bool isMediaUrl = mediaId.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)
+        || mediaId.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive);
+    if (serviceId == QStringLiteral("youtube") || isMediaUrl) {
         Video video;
-        if (!m_youTubeService.extractVideo(mediaId, video)) {
+        QString errorMessage;
+        const bool extracted = isMediaUrl
+            ? m_youTubeService.extractMediaUrl(mediaId, video, &errorMessage)
+            : m_youTubeService.extractVideo(mediaId, video);
+        if (!extracted && serviceId == QStringLiteral("youtube") && !isMediaUrl) {
             const QString fixturePath = QStringLiteral(UPipe_SOURCE_DIR) + QStringLiteral("/tests/fixtures/youtube_video_fixture.json");
             QFile fixture(fixturePath);
             if (fixture.exists() && fixture.open(QIODevice::ReadOnly)) {
@@ -273,6 +279,9 @@ QVariantMap UPipeApplication::extractVideo(const QString& serviceId, const QStri
             }
         }
         if (video.id.isEmpty()) {
+            if (!errorMessage.isEmpty()) {
+                result.insert(QStringLiteral("error"), errorMessage);
+            }
             return result;
         }
 
@@ -610,58 +619,89 @@ void UPipeApplication::searchAsync(const QString& serviceId, const QString& quer
     }).detach();
 }
 
-void UPipeApplication::extractVideoAsync(const QString& serviceId, const QString& mediaId)
+void UPipeApplication::extractVideoAsync(const QString& serviceId, const QString& mediaId, const QString& mediaUrl)
 {
     m_workInProgress = true;
     emit workInProgressChanged();
     m_status = QStringLiteral("Extracting media formats...");
     emit statusChanged();
 
-    std::thread([this, serviceId, mediaId]() {
-        QVariantMap video = extractVideo(serviceId, mediaId);
+    const QString extractionTarget = mediaUrl.isEmpty() ? mediaId : mediaUrl;
+    std::thread([this, serviceId, extractionTarget]() {
+        QVariantMap video = extractVideo(serviceId, extractionTarget);
         QMetaObject::invokeMethod(this, [this, video]() {
             m_extractedVideo = video;
             m_workInProgress = false;
             emit extractedVideoChanged();
             emit workInProgressChanged();
-            m_status = video.isEmpty() ? QStringLiteral("Media extraction failed") : QStringLiteral("Formats ready");
+            m_status = video.isEmpty() || !video.value(QStringLiteral("error")).toString().isEmpty()
+                ? (video.value(QStringLiteral("error")).toString().isEmpty()
+                    ? QStringLiteral("Media extraction failed")
+                    : video.value(QStringLiteral("error")).toString())
+                : QStringLiteral("Formats ready");
             emit statusChanged();
         }, Qt::QueuedConnection);
     }).detach();
 }
 
-void UPipeApplication::playMediaAsync(const QString& serviceId, const QString& mediaId)
+void UPipeApplication::playMediaAsync(const QString& serviceId, const QString& mediaId, const QString& mediaUrl)
 {
+    m_playbackEngine.stop();
+    emit playbackStateChanged();
     m_workInProgress = true;
     emit workInProgressChanged();
     m_status = QStringLiteral("Loading player...");
     emit statusChanged();
 
-    std::thread([this, serviceId, mediaId]() {
-        QVariantMap video = extractVideo(serviceId, mediaId);
+    const QString extractionTarget = mediaUrl.isEmpty() ? mediaId : mediaUrl;
+    std::thread([this, serviceId, mediaId, extractionTarget]() {
+        QVariantMap video = extractVideo(serviceId, extractionTarget);
         QMetaObject::invokeMethod(this, [this, video, serviceId, mediaId]() {
             m_extractedVideo = video;
             m_workInProgress = false;
             emit extractedVideoChanged();
             emit workInProgressChanged();
 
-            const QVariantList streams = video.value(QStringLiteral("audioStreams")).toList();
-            if (!streams.isEmpty()) {
-                const QString sourceUrl = streams.first().toMap().value(QStringLiteral("url")).toString();
-                if (!sourceUrl.isEmpty()) {
-                    m_playbackEngine.setSource(sourceUrl);
-                    m_playbackEngine.play();
-                    if (getSetting(QStringLiteral("saveWatchHistory"), QStringLiteral("true")).toString() == QStringLiteral("true")) {
-                        saveWatchPosition(serviceId, mediaId, video.value(QStringLiteral("title")).toString(), 0);
-                    }
-                    emit playbackSourceChanged();
-                    emit playbackStateChanged();
+            QString sourceUrl;
+            const QVariantList videoStreams = video.value(QStringLiteral("videoStreams")).toList();
+            const QVariantList audioStreams = video.value(QStringLiteral("audioStreams")).toList();
+            for (const QVariant& streamValue : videoStreams) {
+                const QVariantMap stream = streamValue.toMap();
+                if (stream.value(QStringLiteral("hasAudio")).toBool()) {
+                    sourceUrl = stream.value(QStringLiteral("url")).toString();
+                    break;
                 }
             }
-            m_status = streams.isEmpty() ? QStringLiteral("No playable stream found") : QStringLiteral("Player ready");
+            if (sourceUrl.isEmpty() && !audioStreams.isEmpty()) {
+                sourceUrl = audioStreams.first().toMap().value(QStringLiteral("url")).toString();
+            }
+            if (sourceUrl.isEmpty() && !videoStreams.isEmpty()) {
+                sourceUrl = videoStreams.first().toMap().value(QStringLiteral("url")).toString();
+            }
+
+            if (!sourceUrl.isEmpty()) {
+                m_playbackEngine.setSource(sourceUrl);
+                m_playbackEngine.play();
+                if (getSetting(QStringLiteral("saveWatchHistory"), QStringLiteral("true")).toString() == QStringLiteral("true")) {
+                    saveWatchPosition(serviceId, mediaId, video.value(QStringLiteral("title")).toString(), 0);
+                }
+                emit playbackSourceChanged();
+                emit playbackStateChanged();
+            }
+            m_status = sourceUrl.isEmpty()
+                ? (video.value(QStringLiteral("error")).toString().isEmpty()
+                    ? QStringLiteral("No playable stream found")
+                    : video.value(QStringLiteral("error")).toString())
+                : QStringLiteral("Player ready");
             emit statusChanged();
         }, Qt::QueuedConnection);
     }).detach();
+}
+
+void UPipeApplication::resumePlayback()
+{
+    m_playbackEngine.play();
+    emit playbackStateChanged();
 }
 
 bool UPipeApplication::downloadUrl(const QString& url, const QString& fileName)

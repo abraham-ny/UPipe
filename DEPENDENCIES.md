@@ -12,11 +12,12 @@
 - Qt Quick Controls 2
 - Qt SQL
 
-### Media-related optional modules
+### Media playback runtime
 
-- GStreamer 1.x (recommended for native media playback support)
-- Qt Multimedia, if the platform supports it
-- platform-specific playback abstractions for Ubuntu Touch and desktop Linux
+- Qt Multimedia QML module (`QtMultimedia 5.12` or newer)
+- A working Qt Multimedia backend; the desktop build uses GStreamer 1.x
+- GStreamer playback plugins for the codecs/formats returned by yt-dlp and provider URLs
+- Ubuntu Touch packages must provide the matching Qt Multimedia QML module and backend plugins
 
 ### Service and parser support
 
@@ -27,7 +28,7 @@
 ## Recommended implementation strategy
 
 - Build the first project version with Qt 5.15 desktop toolchain.
-- Keep the media stack optional and abstracted behind a playback interface.
+- Keep provider extraction separate from the Qt Multimedia playback sink.
 - Add service implementations incrementally instead of building all services at once.
 
 ## Ubuntu Touch / Lomiri notes

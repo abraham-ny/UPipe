@@ -76,8 +76,9 @@ public:
     Q_INVOKABLE bool createPlaylist(const QString& name);
     Q_INVOKABLE bool saveWatchPosition(const QString& serviceId, const QString& mediaId, const QString& title, int positionSeconds);
     int playbackPosition() const;
-    Q_INVOKABLE void extractVideoAsync(const QString& serviceId, const QString& mediaId);
-    Q_INVOKABLE void playMediaAsync(const QString& serviceId, const QString& mediaId);
+    Q_INVOKABLE void extractVideoAsync(const QString& serviceId, const QString& mediaId, const QString& mediaUrl = QString());
+    Q_INVOKABLE void playMediaAsync(const QString& serviceId, const QString& mediaId, const QString& mediaUrl = QString());
+    Q_INVOKABLE void resumePlayback();
     Q_INVOKABLE bool downloadUrl(const QString& url, const QString& fileName);
     int pendingDownloadCount() const;
     QVariantList downloadTasks() const;

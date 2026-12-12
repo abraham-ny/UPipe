@@ -173,28 +173,52 @@ bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
 
 bool YouTubeService::extractVideo(const QString& videoId, Video& video) const
 {
+    return extractMediaUrl(QStringLiteral("https://www.youtube.com/watch?v=") + videoId, video);
+}
+
+bool YouTubeService::extractMediaUrl(const QString& mediaUrl, Video& video, QString* errorMessage) const
+{
+    if (errorMessage) {
+        errorMessage->clear();
+    }
+
     QProcess process;
     process.setProcessChannelMode(QProcess::SeparateChannels);
     process.start(QStringLiteral("yt-dlp"), {
         QStringLiteral("--dump-single-json"),
         QStringLiteral("--skip-download"),
         QStringLiteral("--no-playlist"),
-        QStringLiteral("https://www.youtube.com/watch?v=") + videoId
+        mediaUrl
     });
 
     if (!process.waitForStarted(5000)) {
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("Could not start yt-dlp: ") + process.errorString();
+        }
         return false;
     }
     if (!process.waitForFinished(45000)) {
         process.kill();
         process.waitForFinished(1000);
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("yt-dlp timed out while extracting media");
+        }
         return false;
     }
     if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        if (errorMessage) {
+            *errorMessage = QString::fromLocal8Bit(process.readAllStandardError()).trimmed();
+        }
         return false;
     }
 
-    return parseVideo(process.readAllStandardOutput(), video);
+    if (!parseVideo(process.readAllStandardOutput(), video)) {
+        if (errorMessage) {
+            *errorMessage = QStringLiteral("yt-dlp returned no playable formats");
+        }
+        return false;
+    }
+    return true;
 }
 
 bool YouTubeService::search(const QString& query, QList<SearchResult>& results, QString* errorMessage) const

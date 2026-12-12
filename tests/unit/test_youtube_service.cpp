@@ -1,4 +1,5 @@
 #include <QFile>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include "services/youtube/YouTubeService.h"
@@ -12,6 +13,7 @@ private slots:
     void rejectsEmptyPlaylistWrapper();
     void parsesFixtureVideo();
     void parsesMuxedFormatMetadata();
+    void extractsArbitraryMediaUrl();
 };
 
 void YouTubeServiceTest::parsesFixtureSearch()
@@ -73,6 +75,47 @@ void YouTubeServiceTest::parsesMuxedFormatMetadata()
     QCOMPARE(video.videoStreams.first().audioCodec, QStringLiteral("mp4a.40.2"));
     QCOMPARE(video.videoStreams.first().videoCodec, QStringLiteral("avc1.42001E"));
     QCOMPARE(video.videoStreams.first().sizeBytes, qint64(123456));
+}
+
+void YouTubeServiceTest::extractsArbitraryMediaUrl()
+{
+    QTemporaryDir tempDir;
+    QVERIFY(tempDir.isValid());
+
+    const QString extractorPath = tempDir.filePath(QStringLiteral("yt-dlp"));
+    QFile extractor(extractorPath);
+    QVERIFY(extractor.open(QIODevice::WriteOnly | QIODevice::Text));
+    extractor.write("#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$UPIPE_TEST_URL_CAPTURE\"\nprintf '%s\\n' '{\"id\":\"provider-video\",\"title\":\"Provider video\",\"formats\":[{\"format_id\":\"audio\",\"ext\":\"m4a\",\"url\":\"https://media.example/audio.m4a\",\"acodec\":\"aac\",\"vcodec\":\"none\"}]}'\n");
+    extractor.close();
+    QVERIFY(extractor.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner
+        | QFileDevice::ReadGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther | QFileDevice::ExeOther));
+
+    const QByteArray originalPath = qgetenv("PATH");
+    const QByteArray originalCapture = qgetenv("UPIPE_TEST_URL_CAPTURE");
+    const QString capturePath = tempDir.filePath(QStringLiteral("arguments.txt"));
+    qputenv("PATH", tempDir.path().toLocal8Bit() + ":" + originalPath);
+    qputenv("UPIPE_TEST_URL_CAPTURE", capturePath.toLocal8Bit());
+
+    const QString mediaUrl = QStringLiteral("https://peertube.example/videos/watch/provider-video");
+    YouTubeService service;
+    Video video;
+    QString errorMessage;
+    const bool extracted = service.extractMediaUrl(mediaUrl, video, &errorMessage);
+
+    qputenv("PATH", originalPath);
+    if (originalCapture.isNull()) {
+        qunsetenv("UPIPE_TEST_URL_CAPTURE");
+    } else {
+        qputenv("UPIPE_TEST_URL_CAPTURE", originalCapture);
+    }
+
+    QVERIFY2(extracted, qPrintable(errorMessage));
+    QCOMPARE(video.id, QStringLiteral("provider-video"));
+    QFile capturedArguments(capturePath);
+    QVERIFY(capturedArguments.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QStringList arguments = QString::fromUtf8(capturedArguments.readAll()).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    QVERIFY(!arguments.isEmpty());
+    QCOMPARE(arguments.last(), mediaUrl);
 }
 
 QTEST_APPLESS_MAIN(YouTubeServiceTest)

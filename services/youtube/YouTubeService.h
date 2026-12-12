@@ -21,4 +21,5 @@ public:
     bool parseVideo(const QByteArray& payload, Video& video) const;
     bool search(const QString& query, QList<SearchResult>& results, QString* errorMessage = nullptr) const;
     bool extractVideo(const QString& videoId, Video& video) const;
+    bool extractMediaUrl(const QString& mediaUrl, Video& video, QString* errorMessage = nullptr) const;
 };
