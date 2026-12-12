@@ -129,6 +129,13 @@ bool PeerTubeService::parseSearch(const QByteArray& payload, QList<SearchResult>
         result.type = QStringLiteral("video");
         result.url = QUrl(object.value(QStringLiteral("url")).toString());
         result.thumbnailUrl = QUrl(object.value(QStringLiteral("thumbnailPath")).toString());
+        if (result.thumbnailUrl.isRelative() && result.url.isValid()) {
+            QUrl instanceUrl = result.url;
+            instanceUrl.setPath(QStringLiteral("/"));
+            instanceUrl.setQuery(QString());
+            instanceUrl.setFragment(QString());
+            result.thumbnailUrl = instanceUrl.resolved(result.thumbnailUrl);
+        }
         results.append(result);
     }
 

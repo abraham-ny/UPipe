@@ -55,11 +55,12 @@ void PeerTubeServiceTest::parseLiveSearchIdentifiers()
 {
     PeerTubeService service;
     QList<SearchResult> results;
-    const QByteArray payload = R"({"data":[{"id":135548,"uuid":"video-uuid","name":"Live result","url":"https://peertube.tv/videos/watch/video-uuid"}]})";
+    const QByteArray payload = R"({"data":[{"id":135548,"uuid":"video-uuid","name":"Live result","url":"https://peertube.tv/videos/watch/video-uuid","thumbnailPath":"/lazy-static/thumbnails/sample.jpg"}]})";
 
     QVERIFY(service.parseSearch(payload, results));
     QCOMPARE(results.size(), 1);
     QCOMPARE(results.first().id, QStringLiteral("video-uuid"));
+    QCOMPARE(results.first().thumbnailUrl.toString(), QStringLiteral("https://peertube.tv/lazy-static/thumbnails/sample.jpg"));
 }
 
 QTEST_MAIN(PeerTubeServiceTest)
