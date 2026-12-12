@@ -1,0 +1,115 @@
+name: Build and publish release
+
+on:
+  push:
+    branches:
+      - ubutnu-touch
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Native build and tests
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            g++ \
+            qtbase5-dev \
+            qtdeclarative5-dev \
+            qtquickcontrols2-5-dev \
+            qtmultimedia5-dev \
+            libqt5sql5-sqlite
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure
+
+  build-click:
+    name: Build Click package (${{ matrix.arch }})
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch:
+          - arm64
+          - armhf
+          - amd64
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Enable foreign-architecture containers
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64,arm
+
+      - name: Install Clickable
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pipx
+          pipx install clickable-ut==8.10.0
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set package version from tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          jq --arg version "$version" '.version = $version' manifest.json > manifest.json.tmp
+          mv manifest.json.tmp manifest.json
+
+      - name: Build Click package
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dist
+          clickable build --arch "$TARGET_ARCH" --output "$PWD/dist/UPipe-${TARGET_ARCH}.click"
+          test -s "dist/UPipe-${TARGET_ARCH}.click"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: click-${{ matrix.arch }}
+          path: dist/UPipe-${{ matrix.arch }}.click
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-release:
+    name: Publish GitHub release
+    needs: build-click
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download Click packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: click-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*.click
+          fail_on_unmatched_files: true
