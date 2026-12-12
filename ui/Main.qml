@@ -122,6 +122,34 @@ ApplicationWindow {
         upipeApp.setSetting("autoplay", on ? "true" : "false")
     }
 
+    // End-of-media detection. media-hub stops the player at the end (which
+    // resets lastPosition) and reports EndOfMedia also when a new source
+    // replaces the old one. So keep the last played position separately and
+    // count an end only near the duration, not right after a source change,
+    // not while something new loads and not after the user pressed Stop.
+    property real playedPosition: 0
+    property real playedDuration: 0
+    property bool endHandled: false
+    property bool userStopped: false
+
+    function handleMediaEnd() {
+        if (endHandled || userStopped || awaitingPlayback || upipeApp.workInProgress)
+            return
+        const nearEnd = playedDuration > 0 && playedPosition >= playedDuration - 5000
+        if (!nearEnd || Date.now() - sourceChangedAt < 3000)
+            return
+        endHandled = true
+        if (autoplayEnabled && upNext() !== null) {
+            playNextAutomatically()
+        } else {
+            upipeApp.stopPlayback()
+            if (queueActive && playQueueIndex + 1 >= playQueue.length) {
+                showToast("\u2713 Playlist finished: " + playQueueName)
+                clearQueue()
+            }
+        }
+    }
+
     // What autoplay would play next, or null.
     function upNext() {
         if (queueActive)
@@ -1399,22 +1427,25 @@ ApplicationWindow {
                             model: savedFiles
                             delegate: Rectangle {
                                 width: ListView.view.width
-                                height: 76
+                                height: 84
                                 radius: 8
                                 color: surfaceBackground
                                 border.color: isDarkTheme ? "#334155" : "#dde6e1"
                                 RowLayout {
                                     anchors.fill: parent
                                     anchors.margins: 10
-                                    spacing: 10
+                                    spacing: 6
                                     ColumnLayout {
                                         Layout.fillWidth: true
                                         spacing: 4
                                         Text {
                                             Layout.fillWidth: true
-                                            text: modelData.name
+                                            text: modelData.name.replace(/\.[^.]+$/, "")
                                             color: primaryText
                                             font.bold: true
+                                            font.pixelSize: 14
+                                            wrapMode: Text.Wrap
+                                            maximumLineCount: 2
                                             elide: Text.ElideRight
                                         }
                                         Text {
@@ -1427,12 +1458,15 @@ ApplicationWindow {
                                         }
                                     }
                                     AccentButton {
+                                        implicitWidth: 52
+                                        implicitHeight: 44
                                         glyph: "\u25b6"
-                                        text: "Play"
+                                        text: root.width < 520 ? "" : "Play"
                                         onClicked: playSavedFile(modelData)
                                     }
                                     Button {
-                                        text: "Delete"
+                                        implicitWidth: 44
+                                        text: root.width < 520 ? "\u2715" : "Delete"
                                         onClicked: {
                                             deleteDialog.file = modelData
                                             deleteDialog.open()
@@ -1927,7 +1961,7 @@ ApplicationWindow {
                                     Text { text: "Player"; color: primaryText; font.bold: true }
                                     Switch {
                                         text: "Autoplay next item"
-                                        checked: autoplayEnabled
+                                        Binding on checked { value: autoplayEnabled }
                                         onToggled: setAutoplay(checked)
                                         contentItem: Text { text: parent.text; color: primaryText; leftPadding: parent.indicator.width + 8; verticalAlignment: Text.AlignVCenter }
                                     }
@@ -2310,14 +2344,18 @@ ApplicationWindow {
                         Layout.preferredWidth: 2
                         primary: false
                         font.pixelSize: 14
+                        leftPadding: 4
+                        rightPadding: 4
                         text: "−10s"
                         enabled: canSeek
                         onClicked: seekTo(lastPosition - 10000)
                     }
                     AccentButton {
                         Layout.fillWidth: true
-                        Layout.preferredWidth: 3
+                        Layout.preferredWidth: 4
                         implicitHeight: 54
+                        leftPadding: 4
+                        rightPadding: 4
                         font.pixelSize: root.width < 520 ? 15 : 16
                         glyph: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "❚❚" : "▶"
                         text: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "Pause" : "Play"
@@ -2331,6 +2369,8 @@ ApplicationWindow {
                         Layout.preferredWidth: 2
                         primary: false
                         font.pixelSize: 14
+                        leftPadding: 4
+                        rightPadding: 4
                         text: "+10s"
                         enabled: canSeek
                         onClicked: seekTo(lastPosition + 10000)
@@ -2340,10 +2380,14 @@ ApplicationWindow {
                         Layout.preferredWidth: 2
                         primary: false
                         font.pixelSize: 14
+                        Layout.maximumWidth: root.width < 520 ? 56 : 200
+                        leftPadding: 4
+                        rightPadding: 4
                         glyph: "■"
                         text: root.width < 520 ? "" : "Stop"
                         enabled: mediaPlayer.source.toString().length > 0 || upipeApp.workInProgress
                         onClicked: {
+                            userStopped = true
                             upipeApp.cancelPendingPlayback()
                             awaitingPlayback = false
                             upipeApp.stopPlayback()
@@ -2388,29 +2432,39 @@ ApplicationWindow {
                         enabled: selectedResult !== null && !selectedResult.local
                         onClicked: downloadSelected()
                     }
-                    AccentButton {
-                        Layout.fillWidth: true
-                        Layout.preferredWidth: 2
-                        implicitHeight: 44
-                        primary: autoplayEnabled
-                        font.pixelSize: 14
-                        glyph: "\u21bb"
-                        text: autoplayEnabled ? "Autoplay on" : "Autoplay off"
-                        onClicked: {
-                            setAutoplay(!autoplayEnabled)
-                            showToast(autoplayEnabled ? "Autoplay on: the next item starts by itself"
-                                                      : "Autoplay off: playback stops at the end")
-                        }
-                    }
                 }
 
-                Text {
+                RowLayout {
                     Layout.fillWidth: true
-                    visible: !playerFullScreen && autoplayEnabled && upNext() !== null
-                    text: "Up next: " + (upNext() ? upNext().title : "")
-                    color: secondaryText
-                    font.pixelSize: 13
-                    elide: Text.ElideRight
+                    visible: !playerFullScreen
+                    spacing: 6
+                    Switch {
+                        id: autoplaySwitch
+                        // A Binding survives the user's own toggles, so the
+                        // switch also follows changes made in Settings.
+                        Binding on checked { value: autoplayEnabled }
+                        onToggled: {
+                            setAutoplay(checked)
+                            showToast(checked ? "Autoplay on: the next item starts by itself"
+                                              : "Autoplay off: playback stops at the end")
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: !autoplayEnabled ? "Autoplay off"
+                            : (upNext() !== null ? "Autoplay \u00b7 Up next: " + upNext().title
+                                                 : "Autoplay on \u00b7 nothing queued next")
+                        color: autoplayEnabled ? primaryText : secondaryText
+                        font.pixelSize: 13
+                        elide: Text.ElideRight
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: {
+                                autoplaySwitch.toggle()
+                                autoplaySwitch.toggled()
+                            }
+                        }
+                    }
                 }
 
                 RowLayout {
@@ -2575,18 +2629,31 @@ ApplicationWindow {
                 pendingSeek = -1
             }
             lastPosition = position
+            playedPosition = position
+            if (duration > 0)
+                playedDuration = duration
         }
         onPlaybackStateChanged: {
             if (playbackState === MediaPlayer.StoppedState) {
                 pendingSeek = -1
                 lastPosition = 0
+                // At a real end media-hub stops first and reports
+                // EndOfMedia afterwards (or not at all); check once both
+                // have arrived.
+                Qt.callLater(handleMediaEnd)
             }
-            if (playbackState === MediaPlayer.PlayingState)
+            if (playbackState === MediaPlayer.PlayingState) {
                 awaitingPlayback = false
+                userStopped = false
+            }
         }
         onSourceChanged: {
             pendingSeek = -1
             lastPosition = 0
+            playedPosition = 0
+            playedDuration = 0
+            endHandled = false
+            userStopped = false
         }
         onError: {
             if (error !== MediaPlayer.NoError) {
@@ -2596,24 +2663,8 @@ ApplicationWindow {
             }
         }
         onStatusChanged: {
-            if (status === MediaPlayer.EndOfMedia) {
-                // media-hub also reports "end of media" when a new source
-                // replaces the old one (playbackComplete right after
-                // setMedia). Only a real end, close to the duration and not
-                // just after a source change, counts.
-                const nearEnd = mediaPlayer.duration > 0 && lastPosition >= mediaPlayer.duration - 5000
-                if (!nearEnd || Date.now() - sourceChangedAt < 3000 || upipeApp.workInProgress)
-                    return
-                if (autoplayEnabled && upNext() !== null) {
-                    playNextAutomatically()
-                } else {
-                    upipeApp.stopPlayback()
-                    if (queueActive && playQueueIndex + 1 >= playQueue.length) {
-                        showToast("\u2713 Playlist finished: " + playQueueName)
-                        clearQueue()
-                    }
-                }
-            }
+            if (status === MediaPlayer.EndOfMedia)
+                handleMediaEnd()
         }
     }
 

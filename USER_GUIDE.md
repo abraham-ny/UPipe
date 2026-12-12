@@ -5,8 +5,14 @@ YouTube, SoundCloud, PeerTube, Bandcamp and media.ccc.de on your Ubuntu
 Touch phone. It needs no Google account, shows no ads and keeps everything
 it remembers (history, playlists, downloads) on your phone.
 
-This guide was written for UPipe 0.1.23 on a Pixel 3a XL with Ubuntu Touch
+This guide was written for UPipe 0.1.24 on a Pixel 3a XL with Ubuntu Touch
 24.04. Other phones look the same, apart from the screen size.
+
+<p align="center">
+  <img src="docs/screenshots/feed.png" width="200" alt="Feed">
+  <img src="docs/screenshots/player.png" width="200" alt="Player">
+  <img src="docs/screenshots/playlist.png" width="200" alt="Playlist">
+</p>
 
 **Quick start**
 
@@ -89,7 +95,7 @@ first one and plays the one you chose last.
 | **Back** | Back to the feed. Playback continues. |
 | **+ Playlist** | Adds what's playing to a playlist (see [Playlists](#4-playlists)). |
 | **↓ Download** | Downloads what's playing (see [Downloading](#3-downloading)). |
-| **↻ Autoplay on / off** | Whether the next video starts by itself when one ends (see below). |
+| **Autoplay** switch | Whether the next video starts by itself when one ends (see below). |
 
 **Volume:** use the phone's volume buttons. Ubuntu Touch doesn't let apps
 set their own volume, so UPipe has no volume slider.
@@ -104,9 +110,9 @@ With **Autoplay on**, when a video ends UPipe plays the next one by itself:
 - in a playlist, the next item;
 - otherwise, the next result in the feed list.
 
-Below the buttons, *Up next: …* shows which one that will be. Tap
-**↻ Autoplay on** to switch it off; playback then stops at the end of each
-video. The same switch is in Settings as **Autoplay next item**. Autoplay is
+The **Autoplay** switch below the buttons shows *Up next: …*, the one that
+will play. Tap the switch (or its text) to turn autoplay off; playback then
+stops at the end of each video. The same switch is in Settings as **Autoplay next item**. Autoplay is
 on until you turn it off.
 
 ### Full screen
@@ -135,6 +141,8 @@ reason. The video's card then shows **✓ Downloaded** and its button changes
 to **✓ Saved**.
 
 ### The Downloads page
+
+<img src="docs/screenshots/downloads.png" width="200" align="right" alt="Downloads page">
 
 - **Running downloads** show their progress with **Pause**, **Resume**,
   **Retry** (after a failure) and **Cancel**. Cancel removes the half-done
@@ -193,6 +201,8 @@ playback.
 
 ## 5. History
 
+<img src="docs/screenshots/library.png" width="200" align="right" alt="Library page">
+
 The **Library** page in the bottom bar shows what you've watched and
 searched.
 
@@ -222,7 +232,7 @@ Open the settings with the round **S** button at the top right.
 |---|---|
 | **Appearance** | Light, Dark or True Black (saves battery on OLED screens such as the Pixel 3a XL's). |
 | **Content → default service** | Which service is selected when UPipe starts. |
-| **Autoplay next item** | Same as the **↻ Autoplay** button in the player. |
+| **Autoplay next item** | Same as the **Autoplay** switch in the player. |
 | **Save watch history** | Turn off to stop recording what you watch. |
 | **Save search history** | Turn off to stop recording what you search. |
 
@@ -263,7 +273,7 @@ don't do anything yet.
 | SoundCloud download not possible | Many SoundCloud tracks are only offered as streaming playlists, which can't be saved as a file. |
 
 To find out which version you have, look at the name in the app drawer
-(for example *UPipe 0.1.23*) or open Settings.
+(for example *UPipe 0.1.24*) or open Settings.
 
 To report a problem, open an issue on the project's GitHub page. Say which
 phone and UPipe version you use and what you tapped before it went wrong.

@@ -8,7 +8,7 @@ step-by-step guides for common jobs.
 For using the app, see [USER_GUIDE.md](USER_GUIDE.md). The Ubuntu Touch
 build-and-install reference is in [UBUNTU_TOUCH.md](UBUNTU_TOUCH.md).
 
-Written for UPipe 0.1.23, tested on a Google Pixel 3a XL (`bonito`, arm64)
+Written for UPipe 0.1.24, tested on a Google Pixel 3a XL (`bonito`, arm64)
 with Ubuntu Touch 24.04.
 
 ---
@@ -298,12 +298,23 @@ and `--js-runtimes deno:<path>`, and applies a timeout.
 ### 4.5 Autoplay
 
 - `autoplayEnabled` is set from the `autoplay` setting, which defaults to
-  `true`. The player's **↻ Autoplay** button and the Settings switch both go
-  through `setAutoplay()`.
+  `true`. The player's Autoplay switch and the Settings switch both go
+  through `setAutoplay()`. Each uses `Binding on checked`, so it keeps
+  following the setting after the user toggles it.
 - `upNext()` returns the next playlist item when a playlist plays.
   Otherwise it returns the feed result after `loadedMediaId`, or `null`.
-- At a genuine `EndOfMedia` (see [§7.2](#72-media-hub-the-phones-player)),
-  `playNextAutomatically()` runs if autoplay is on and `upNext()` isn't
+- `handleMediaEnd()` decides whether media really ended. It runs on
+  `EndOfMedia` and (via `Qt.callLater`) on every stop, because at a real end
+  media-hub **stops first** and the stop resets `lastPosition` to 0. So it
+  compares `playedPosition` / `playedDuration`, which are reset only on a
+  source change. It ignores:
+  - ends not near the duration,
+  - the first 3 s after a source change,
+  - anything while new media loads (`awaitingPlayback`, `workInProgress`),
+  - a Stop the user pressed (`userStopped`),
+  - a second report for the same source (`endHandled`).
+
+  Then `playNextAutomatically()` runs if autoplay is on and `upNext()` isn't
   null; otherwise playback stops.
 - *Up next* in the player binds to `upNext()`. QML re-evaluates it when
   `playQueue`, `searchResults` or `loadedMediaId` change.

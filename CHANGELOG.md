@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.24
+
+- Autoplay now really starts the next item: media-hub stops the player at
+  the end before reporting it, which reset the position the end check used.
+- Autoplay is a switch with "Up next" in the player; player and Downloads
+  rows no longer cut off their labels on phones.
+- Screenshots in the README and user guide; install section pointing to
+  the release.
+
 ## 0.1.23
 
 - Autoplay works: at the end of a video the next playlist item or feed

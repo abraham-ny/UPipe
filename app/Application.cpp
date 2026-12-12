@@ -65,7 +65,7 @@ UPipeApplication::~UPipeApplication()
 UPipeApplication::UPipeApplication(QObject* parent)
     : QObject(parent)
     , m_appName(QStringLiteral("UPipe"))
-    , m_version(QStringLiteral("0.1.23"))
+    , m_version(QStringLiteral("0.1.24"))
     , m_status(QStringLiteral("Ready"))
 {
     initializeServices();

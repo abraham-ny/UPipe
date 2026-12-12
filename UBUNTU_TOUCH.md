@@ -9,7 +9,7 @@ device:
 | Device | Google **Pixel 3a XL** (`bonito`), arm64 |
 | OS | Ubuntu Touch 24.04 (Lomiri, Qt 5.15, media-hub) |
 | Screen | 1080 × 2160, `GRID_UNIT_PX=25` (scale factor 3.125) |
-| Result | YouTube search, thumbnails, 360p video playback with sound, seeking and downloads working in UPipe 0.1.23 |
+| Result | YouTube search, thumbnails, 360p video playback with sound, seeking and downloads working in UPipe 0.1.24 |
 
 Other devices should behave the same way, except for the grid unit (screen
 scale) and the speed numbers below.
@@ -138,7 +138,7 @@ Ubuntu Touch 24.04 has no `pkcon`. Install through the click service:
 
 ```bash
 busctl --system call com.lomiri.click /com/lomiri/click \
-  com.lomiri.click Install s /home/phablet/upipe.abraham_0.1.23_arm64.click
+  com.lomiri.click Install s /home/phablet/upipe.abraham_0.1.24_arm64.click
 ```
 
 - **Bump the version for every install** (`manifest.json`, `upipe.desktop`

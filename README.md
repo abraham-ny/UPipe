@@ -22,7 +22,7 @@ UPipe is a privacy-focused, native multi-service media streaming application for
 
 ## Current status
 
-UPipe 0.1.23 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL).
+UPipe 0.1.24 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL).
 
 - **Find:** search YouTube, SoundCloud, PeerTube, Bandcamp and media.ccc.de,
   with "More results" at the end of the list.
@@ -36,6 +36,24 @@ UPipe 0.1.23 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL).
   remove entries or clear it.
 
 See the [user guide](USER_GUIDE.md) for details and limitations.
+
+## Screenshots
+
+Taken on a Pixel 3a XL with Ubuntu Touch 24.04.
+
+| Feed | More results | Player |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/feed.png" width="240" alt="Feed with YouTube search results, durations on the thumbnails"> | <img src="docs/screenshots/more-results.png" width="240" alt="Loading more results with a random waiting message"> | <img src="docs/screenshots/player.png" width="240" alt="Player with seek bar, controls, playlist and download buttons, autoplay and up next"> |
+| **Playlist** | **Downloads** | **Library** |
+| <img src="docs/screenshots/playlist.png" width="240" alt="Open playlist with Play all and up, down and remove buttons"> | <img src="docs/screenshots/downloads.png" width="240" alt="Saved files with Play and Delete"> | <img src="docs/screenshots/library.png" width="240" alt="Watch and search history with play, remove and clear all"> |
+
+## Install
+
+Download the click for your phone from the
+[latest release](https://github.com/half-refactored/UPipe/releases/latest)
+(`UPipe-arm64.click` for most phones, such as the Pixel 3a XL) and install it
+with the OpenStore app or `click install`. Building it yourself is described
+in [UBUNTU_TOUCH.md](UBUNTU_TOUCH.md).
 
 ## Build
 
