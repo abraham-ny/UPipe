@@ -125,29 +125,44 @@ bool YouTubeService::parseVideo(const QByteArray& payload, Video& video) const
 
         const QString audioCodec = format.value(QStringLiteral("acodec")).toString();
         const QString videoCodec = format.value(QStringLiteral("vcodec")).toString();
+        const qint64 exactSize = format.value(QStringLiteral("filesize")).toVariant().toLongLong();
+        const qint64 approximateSize = format.value(QStringLiteral("filesize_approx")).toVariant().toLongLong();
+        const bool sizeIsApproximate = exactSize <= 0 && approximateSize > 0;
+        const qint64 sizeBytes = sizeIsApproximate ? approximateSize : exactSize;
+        const QString extension = format.value(QStringLiteral("ext")).toString();
         if (videoCodec == QStringLiteral("none") && !audioCodec.isEmpty() && audioCodec != QStringLiteral("none")) {
             AudioStream stream;
             stream.id = format.value(QStringLiteral("format_id")).toString();
             stream.title = video.title;
-            stream.mimeType = format.value(QStringLiteral("ext")).toString() == QStringLiteral("m4a")
+            stream.mimeType = extension == QStringLiteral("m4a")
                 ? QStringLiteral("audio/mp4")
                 : QStringLiteral("audio/webm");
+            stream.codec = audioCodec;
+            stream.extension = extension;
             stream.url = url;
             stream.bitrate = format.value(QStringLiteral("abr")).toInt();
+            stream.sizeBytes = sizeBytes;
+            stream.sizeIsApproximate = sizeIsApproximate;
             stream.durationSeconds = video.durationSeconds;
             video.audioStreams.append(stream);
         } else if (!videoCodec.isEmpty() && videoCodec != QStringLiteral("none")) {
             VideoStream stream;
             stream.id = format.value(QStringLiteral("format_id")).toString();
             stream.title = video.title;
-            stream.mimeType = format.value(QStringLiteral("ext")).toString() == QStringLiteral("mp4")
+            stream.mimeType = extension == QStringLiteral("mp4")
                 ? QStringLiteral("video/mp4")
                 : QStringLiteral("video/webm");
+            stream.videoCodec = videoCodec;
+            stream.audioCodec = audioCodec;
+            stream.extension = extension;
             stream.url = url;
             stream.width = format.value(QStringLiteral("width")).toInt();
             stream.height = format.value(QStringLiteral("height")).toInt();
             stream.fps = format.value(QStringLiteral("fps")).toInt();
             stream.bitrate = format.value(QStringLiteral("tbr")).toInt();
+            stream.sizeBytes = sizeBytes;
+            stream.sizeIsApproximate = sizeIsApproximate;
+            stream.hasAudio = !audioCodec.isEmpty() && audioCodec != QStringLiteral("none");
             video.videoStreams.append(stream);
         }
     }

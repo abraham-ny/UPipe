@@ -288,8 +288,12 @@ QVariantMap UPipeApplication::extractVideo(const QString& serviceId, const QStri
             map.insert(QStringLiteral("id"), stream.id);
             map.insert(QStringLiteral("title"), stream.title);
             map.insert(QStringLiteral("mimeType"), stream.mimeType);
+            map.insert(QStringLiteral("codec"), stream.codec);
+            map.insert(QStringLiteral("extension"), stream.extension);
             map.insert(QStringLiteral("url"), stream.url);
             map.insert(QStringLiteral("bitrate"), stream.bitrate);
+            map.insert(QStringLiteral("sizeBytes"), stream.sizeBytes);
+            map.insert(QStringLiteral("sizeIsApproximate"), stream.sizeIsApproximate);
             map.insert(QStringLiteral("durationSeconds"), stream.durationSeconds);
             audioStreams.append(map);
         }
@@ -301,11 +305,17 @@ QVariantMap UPipeApplication::extractVideo(const QString& serviceId, const QStri
             map.insert(QStringLiteral("id"), stream.id);
             map.insert(QStringLiteral("title"), stream.title);
             map.insert(QStringLiteral("mimeType"), stream.mimeType);
+            map.insert(QStringLiteral("videoCodec"), stream.videoCodec);
+            map.insert(QStringLiteral("audioCodec"), stream.audioCodec);
+            map.insert(QStringLiteral("extension"), stream.extension);
             map.insert(QStringLiteral("url"), stream.url);
             map.insert(QStringLiteral("width"), stream.width);
             map.insert(QStringLiteral("height"), stream.height);
             map.insert(QStringLiteral("bitrate"), stream.bitrate);
             map.insert(QStringLiteral("fps"), stream.fps);
+            map.insert(QStringLiteral("sizeBytes"), stream.sizeBytes);
+            map.insert(QStringLiteral("sizeIsApproximate"), stream.sizeIsApproximate);
+            map.insert(QStringLiteral("hasAudio"), stream.hasAudio);
             videoStreams.append(map);
         }
         result.insert(QStringLiteral("videoStreams"), videoStreams);

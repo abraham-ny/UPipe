@@ -14,7 +14,8 @@
       "ext": "webm",
       "url": "https://example.invalid/audio.webm",
       "abr": 160,
-      "tbr": 160
+      "tbr": 160,
+      "filesize_approx": 1234567
     },
     {
       "format_id": "137",
@@ -25,7 +26,8 @@
       "width": 1920,
       "height": 1080,
       "fps": 30,
-      "tbr": 5000
+      "tbr": 5000,
+      "filesize": 45678901
     }
   ]
 }

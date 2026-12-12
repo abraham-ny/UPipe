@@ -21,8 +21,12 @@ struct AudioStream
     QString id;
     QString title;
     QString mimeType;
+    QString codec;
+    QString extension;
     QString url;
     int bitrate = 0;
+    qint64 sizeBytes = 0;
+    bool sizeIsApproximate = false;
     int durationSeconds = 0;
 };
 
@@ -31,11 +35,17 @@ struct VideoStream
     QString id;
     QString title;
     QString mimeType;
+    QString videoCodec;
+    QString audioCodec;
+    QString extension;
     QString url;
     int width = 0;
     int height = 0;
     int bitrate = 0;
     int fps = 0;
+    qint64 sizeBytes = 0;
+    bool sizeIsApproximate = false;
+    bool hasAudio = false;
 };
 
 struct Video

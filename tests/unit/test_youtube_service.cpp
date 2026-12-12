@@ -11,6 +11,7 @@ private slots:
     void parsesFixtureSearch();
     void rejectsEmptyPlaylistWrapper();
     void parsesFixtureVideo();
+    void parsesMuxedFormatMetadata();
 };
 
 void YouTubeServiceTest::parsesFixtureSearch()
@@ -48,7 +49,30 @@ void YouTubeServiceTest::parsesFixtureVideo()
     QCOMPARE(video.title, QStringLiteral("Example Video"));
     QCOMPARE(video.durationSeconds, 213);
     QCOMPARE(video.audioStreams.size(), 1);
+    QCOMPARE(video.audioStreams.first().codec, QStringLiteral("opus"));
+    QCOMPARE(video.audioStreams.first().extension, QStringLiteral("webm"));
+    QCOMPARE(video.audioStreams.first().sizeBytes, qint64(1234567));
+    QVERIFY(video.audioStreams.first().sizeIsApproximate);
     QCOMPARE(video.videoStreams.size(), 1);
+    QCOMPARE(video.videoStreams.first().videoCodec, QStringLiteral("avc1"));
+    QCOMPARE(video.videoStreams.first().extension, QStringLiteral("mp4"));
+    QCOMPARE(video.videoStreams.first().sizeBytes, qint64(45678901));
+    QVERIFY(!video.videoStreams.first().sizeIsApproximate);
+    QVERIFY(!video.videoStreams.first().hasAudio);
+}
+
+void YouTubeServiceTest::parsesMuxedFormatMetadata()
+{
+    YouTubeService service;
+    Video video;
+    const QByteArray payload = R"({"id":"muxed","title":"Muxed example","formats":[{"format_id":"18","ext":"mp4","url":"https://example.com/muxed.mp4","acodec":"mp4a.40.2","vcodec":"avc1.42001E","width":640,"height":360,"tbr":500,"filesize":123456}]})";
+
+    QVERIFY(service.parseVideo(payload, video));
+    QCOMPARE(video.videoStreams.size(), 1);
+    QVERIFY(video.videoStreams.first().hasAudio);
+    QCOMPARE(video.videoStreams.first().audioCodec, QStringLiteral("mp4a.40.2"));
+    QCOMPARE(video.videoStreams.first().videoCodec, QStringLiteral("avc1.42001E"));
+    QCOMPARE(video.videoStreams.first().sizeBytes, qint64(123456));
 }
 
 QTEST_APPLESS_MAIN(YouTubeServiceTest)
