@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(UPipe VERSION 0.1.0 LANGUAGES CXX)
+project(UPipe VERSION 0.1.6 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,6 +15,7 @@ add_library(upipe_core STATIC
     core/networking/HttpClient.cpp
     core/extraction/ParsingUtils.cpp
     core/extraction/ServiceRegistry.cpp
+    core/extraction/YtDlpRunner.cpp
     core/playback/PlaybackEngine.cpp
     core/downloads/DownloadManager.cpp
     core/database/DatabaseManager.cpp
@@ -214,6 +215,17 @@ install(FILES manifest.json upipe.apparmor upipe.desktop
 install(FILES assets/upipe.svg
     DESTINATION assets
 )
+
+# Optional bundled extractor for Ubuntu Touch (the sandbox cannot run system programs).
+# Put the official standalone yt-dlp build in bundle/yt-dlp/ (executable named yt-dlp)
+# and the deno binary in bundle/deno; see BUILDING.md.
+set(UPIPE_BUNDLE_DIR "${CMAKE_SOURCE_DIR}/bundle" CACHE PATH "Directory with bundled yt-dlp and deno")
+if(EXISTS "${UPIPE_BUNDLE_DIR}/yt-dlp/yt-dlp")
+    install(DIRECTORY "${UPIPE_BUNDLE_DIR}/yt-dlp" DESTINATION . USE_SOURCE_PERMISSIONS)
+endif()
+if(EXISTS "${UPIPE_BUNDLE_DIR}/deno")
+    install(PROGRAMS "${UPIPE_BUNDLE_DIR}/deno" DESTINATION .)
+endif()
 
 set_target_properties(upipe_tests PROPERTIES
     CXX_STANDARD 17

@@ -317,7 +317,10 @@ ApplicationWindow {
                     rightPadding: 56
                     onTextChanged: {
                         updateSearchSuggestions()
-                        suggestionPopup.open()
+                        if (activeFocus && searchSuggestions.length > 0)
+                            suggestionPopup.open()
+                        else
+                            suggestionPopup.close()
                     }
                     onAccepted: {
                         suggestionPopup.close()
@@ -355,7 +358,7 @@ ApplicationWindow {
                         modal: false
 
                         contentItem: ListView {
-                            implicitHeight: Math.min(220, upipeApp.recentSearches.length * 44)
+                            implicitHeight: Math.min(220, searchSuggestions.length * 44)
                             clip: true
                             model: searchSuggestions
                             delegate: ItemDelegate {
@@ -772,6 +775,11 @@ ApplicationWindow {
                                 font.bold: true
                             }
 
+                            Text {
+                                text: upipeApp.appName + " version " + upipeApp.version
+                                color: secondaryText
+                            }
+
                             Frame {
                                 Layout.fillWidth: true
                                 padding: 14
@@ -910,6 +918,7 @@ ApplicationWindow {
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
+                        Layout.preferredWidth: 1   // take the space left, not the title's length
                         spacing: 2
                         Text {
                             Layout.fillWidth: true
@@ -943,19 +952,24 @@ ApplicationWindow {
                     radius: 8
                     clip: true
 
-                    VideoOutput {
-                        anchors.fill: parent
-                        source: mediaPlayer
-                        fillMode: VideoOutput.PreserveAspectFit
-                        visible: mediaPlayer.hasVideo
-                    }
-
+                    // Thumbnail until playback starts. Ubuntu Touch's media-hub plugin
+                    // never emits videoAvailableChanged, so mediaPlayer.hasVideo stays
+                    // false and cannot be used to decide what to show.
                     Image {
                         anchors.fill: parent
                         source: selectedResult && selectedResult.thumbnailUrl ? selectedResult.thumbnailUrl : ""
                         fillMode: Image.PreserveAspectFit
                         asynchronous: true
-                        visible: !mediaPlayer.hasVideo
+                        visible: mediaPlayer.playbackState !== MediaPlayer.PlayingState
+                            && mediaPlayer.playbackState !== MediaPlayer.PausedState
+                    }
+
+                    // Must exist and stay visible for the whole session: media-hub only
+                    // starts playback once this VideoOutput has handed it a GL consumer.
+                    VideoOutput {
+                        anchors.fill: parent
+                        source: mediaPlayer
+                        fillMode: VideoOutput.PreserveAspectFit
                     }
 
                     ProgressBar {
@@ -1000,13 +1014,19 @@ ApplicationWindow {
 
                 RowLayout {
                     Layout.fillWidth: true
-                    Item { Layout.fillWidth: true }
+                    // Buttons share the row equally; at their natural widths four
+                    // buttons are wider than a phone screen and pushed the whole
+                    // player page past the right edge.
                     Button {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
                         text: "-10s"
                         enabled: mediaPlayer.seekable
                         onClicked: mediaPlayer.seek(Math.max(0, mediaPlayer.position - 10000))
                     }
                     Button {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
                         text: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "Pause" : "Play"
                         enabled: mediaPlayer.source.toString().length > 0
                         onClicked: mediaPlayer.playbackState === MediaPlayer.PlayingState
@@ -1014,16 +1034,19 @@ ApplicationWindow {
                             : upipeApp.resumePlayback()
                     }
                     Button {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
                         text: "+10s"
                         enabled: mediaPlayer.seekable
                         onClicked: mediaPlayer.seek(Math.min(mediaPlayer.duration, mediaPlayer.position + 10000))
                     }
                     Button {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
                         text: "Stop"
                         enabled: mediaPlayer.source.toString().length > 0
                         onClicked: upipeApp.stopPlayback()
                     }
-                    Item { Layout.fillWidth: true }
                 }
 
                 RowLayout {

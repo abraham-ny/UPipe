@@ -31,6 +31,11 @@ void DownloadManager::enqueue(const QString& url,
     m_tasks.append(task);
 
     QString destination = savePath;
+    if (destination.isEmpty() && qEnvironmentVariableIsSet("APP_ID")) {
+        // Confined Ubuntu Touch app: only the app's own folders are writable.
+        destination = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+            + QStringLiteral("/Downloads");
+    }
     if (destination.isEmpty()) {
         destination = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     }

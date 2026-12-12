@@ -1,0 +1,169 @@
+# UPipe on Ubuntu Touch — build, install and troubleshooting
+
+This guide covers what it takes to make UPipe actually play media on an
+Ubuntu Touch phone. Everything here was worked out and verified on a real
+device:
+
+| | |
+|---|---|
+| Device | Google **Pixel 3a XL** (`bonito`), arm64 |
+| OS | Ubuntu Touch 24.04 (Lomiri, Qt 5.15, media-hub) |
+| Screen | 1080 × 2160, `GRID_UNIT_PX=25` (scale factor 3.125) |
+| Result | YouTube search, thumbnails and 360p video playback with sound working in UPipe 0.1.6 |
+
+Other devices should behave the same way, except for the grid unit (screen
+scale) and the speed numbers below.
+
+---
+
+## 1. Why the plain build does not work on a phone
+
+A click app runs confined by AppArmor. Several things that work on desktop
+Linux fail silently on the phone:
+
+| Symptom | Cause | Fix in UPipe |
+|---|---|---|
+| No sound or video at all; log says *"Video playback will not function"* | `upipe.apparmor` only requested `networking`, so media-hub refused the app | Add the `audio` and `video` policy groups |
+| YouTube / SoundCloud search fails: *"Could not start yt-dlp"* | `yt-dlp` is not on the phone, and a confined app may only execute files inside its own click package | Bundle yt-dlp (and Deno) in the package, see §3 |
+| Settings, history and subscriptions are never saved | Organization name `abraham-ny` made Qt write to `~/.local/share/abraham-ny/…`; only folders named after the click package are writable | Application name `upipe.abraham`, no organization (`app/main.cpp`) |
+| Downloads fail | `~/Downloads` is not writable from the sandbox | Confined builds save to `~/.local/share/upipe.abraham/Downloads` |
+| UI is tiny, buttons have no labels, cards overlap | Lomiri forces the **Suru** Quick Controls style and does not set a Qt scale factor; the QML uses plain pixel sizes | Set `QT_SCALE_FACTOR = GRID_UNIT_PX / 8` and use the `Default` style (`app/main.cpp`) |
+| Search results show letters instead of thumbnails | `yt-dlp --flat-playlist` returns a `thumbnails` list, not `thumbnail` | `upipe::parse::ytDlpThumbnail()` |
+
+## 2. Video playback pitfalls (media-hub)
+
+Qt Multimedia on Ubuntu Touch goes through the `aal` plugin to the
+**media-hub** service. It behaves differently from desktop GStreamer:
+
+1. **`MediaPlayer.hasVideo` never becomes true.** The aal plugin never emits
+   `videoAvailableChanged`. Do not hide the `VideoOutput` based on `hasVideo`;
+   otherwise you hear sound and see only the thumbnail.
+2. **The `VideoOutput` must exist and stay visible.** media-hub only really
+   starts playing after a visible `VideoOutput` hands it a GL consumer
+   (`Setting GLConsumer instance` → `Actually calling m_hubPlayerSession->play()`
+   in the log). Re-creating the `VideoOutput` for every video (e.g. with a
+   `Loader`) leaves the player waiting on a black screen.
+3. **Only progressive streams play.** media-hub cannot merge separate audio
+   and video streams. For YouTube that means format **18** (360p MP4 with
+   audio). Higher qualities are DASH-only.
+4. **The stream URL must accept a plain whole-file request.** GStreamer's
+   `souphttpsrc` requests the whole file (open-ended range). URLs from
+   yt-dlp's fast `android_vr` client only answer bounded ranges and return
+   **HTTP 403** in media-hub, so UPipe uses yt-dlp's default clients.
+
+## 3. Bundled extractor (yt-dlp + Deno)
+
+Without a JavaScript runtime, yt-dlp only gets audio-only YouTube streams.
+With [Deno](https://deno.com) it also gets format 18.
+
+Put the official builds into `bundle/` (gitignored) before building:
+
+```bash
+mkdir -p bundle && cd bundle
+B=https://github.com/yt-dlp/yt-dlp/releases/latest/download
+curl -LO $B/yt-dlp_linux_aarch64.zip -LO $B/SHA2-256SUMS
+grep ' yt-dlp_linux_aarch64.zip$' SHA2-256SUMS | sha256sum -c -
+unzip -q yt-dlp_linux_aarch64.zip -d yt-dlp && mv yt-dlp/yt-dlp_linux_aarch64 yt-dlp/yt-dlp
+
+D=https://github.com/denoland/deno/releases/latest/download
+curl -LO $D/deno-aarch64-unknown-linux-gnu.zip -LO $D/deno-aarch64-unknown-linux-gnu.zip.sha256sum
+sha256sum -c deno-aarch64-unknown-linux-gnu.zip.sha256sum
+unzip -q deno-aarch64-unknown-linux-gnu.zip && chmod +x deno
+rm -f *.zip *.sha256sum SHA2-256SUMS
+```
+
+CMake installs `bundle/yt-dlp/` and `bundle/deno` into the click when they
+exist. `core/extraction/YtDlpRunner` prefers the bundled copies and keeps the
+yt-dlp and Deno caches in `~/.cache/upipe.abraham`. The click grows to about
+80 MB compressed (about 180 MB installed).
+
+**Speed on the Pixel 3a XL:** opening a YouTube video takes about **18 s**.
+About 10 s of that is Deno running YouTube's player script, which yt-dlp
+cannot cache across videos. Search results take a few seconds. A faster path
+(android_vr, ~7 s) would need a small local HTTP proxy that re-requests the
+stream in bounded ranges for media-hub (see §2.4).
+
+## 4. Building on the phone itself
+
+If no Clickable / Docker setup is available, the phone can build natively in
+a Libertine container (Ubuntu 24.04 arm64):
+
+```bash
+# on the phone (adb shell), once:
+export XDG_RUNTIME_DIR=/run/user/32011
+libertine-container-manager create -i noble -t chroot   # if it does not exist yet
+for p in build-essential cmake qtbase5-dev qtdeclarative5-dev \
+         qtquickcontrols2-5-dev libqt5sql5-sqlite; do
+  libertine-container-manager install-package -i noble -p $p   # one package per call
+done
+```
+
+The container's home is
+`~/.local/share/libertine-container/user-data/noble`. Copy the source there,
+then:
+
+```bash
+libertine-launch -i noble /bin/bash -c '
+  cd ~/upipe-src &&
+  cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/ &&
+  nice -n 19 cmake --build build --parallel 2 &&
+  QT_QPA_PLATFORM=offscreen ctest --test-dir build &&
+  DESTDIR=/tmp/upipe-stage cmake --install build'
+sed -i 's/@CLICK_ARCH@/arm64/' /tmp/upipe-stage/manifest.json
+nice -n 19 click build --no-validate /tmp/upipe-stage
+```
+
+**Use `nice -n 19` and at most 2 parallel jobs.** A full-core build makes the
+Pixel 3a XL's UI freeze while it runs.
+
+## 5. Installing without root
+
+Ubuntu Touch 24.04 has no `pkcon`. Install through the click service:
+
+```bash
+busctl --system call com.lomiri.click /com/lomiri/click \
+  com.lomiri.click Install s /home/phablet/upipe.abraham_0.1.6_arm64.click
+```
+
+- **Bump the version for every install** (`manifest.json`, `upipe.desktop`
+  `Name=`, `CMakeLists.txt`, `app/main.cpp`, `app/Application.cpp`). The
+  AppArmor profile is only regenerated for a new version, and the launcher
+  name shows which build is installed.
+- Close the running app first. An app killed from outside Lomiri can leave a
+  stale card in the app switcher; start it again from the launcher.
+
+## 6. Debugging on the device
+
+Enable **Settings → About → Developer Mode** (needs a passcode). USB
+tethering alone gives no shell access.
+
+```bash
+# app output (confined apps log through aa-exec)
+adb shell journalctl --user -f SYSLOG_IDENTIFIER=aa-exec
+# media-hub (stream errors such as HTTP 403 show up here)
+adb shell journalctl -f SYSLOG_IDENTIFIER=media-hub-server
+# sandbox denials
+adb shell dmesg | grep 'DENIED.*upipe'
+# screenshot (raw 1080x2160 RGBA on the Pixel 3a XL)
+adb shell mirscreencast -m /run/user/32011/mir_socket_trusted -n 1 -f /tmp/shot.rgba
+```
+
+A healthy playback looks like this in the app log:
+
+```
+setMedia() media: QUrl("https://…googlevideo.com/videoplayback?…itag=18…")
+** Setting GLConsumer instance: …HybrisVideoSink
+Actually calling m_hubPlayerSession->play()
+AalVideoRendererControl::onVideoDimensionChanged QSize(640, 368)
+PlaybackStatus changed to: "playing"
+```
+
+## 7. Known limitations
+
+- YouTube video is limited to 360p (format 18); see §2.3.
+- Opening a video takes about 18 s on a Pixel 3a XL; see §3.
+- The player's stream info line describes the first listed video stream
+  (e.g. 256x144), not the progressive stream actually playing (640x360).
+- YouTube Music has no live feed yet.
+- Downloads stay inside the app's folder; exporting them through Content Hub
+  is not implemented.

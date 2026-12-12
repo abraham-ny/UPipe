@@ -52,7 +52,7 @@ UPipeApplication::~UPipeApplication()
 UPipeApplication::UPipeApplication(QObject* parent)
     : QObject(parent)
     , m_appName(QStringLiteral("UPipe"))
-    , m_version(QStringLiteral("0.1.0"))
+    , m_version(QStringLiteral("0.1.6"))
     , m_status(QStringLiteral("Ready"))
 {
     initializeServices();
@@ -268,16 +268,10 @@ QVariantMap UPipeApplication::extractVideo(const QString& serviceId, const QStri
     if (serviceId == QStringLiteral("youtube") || isMediaUrl) {
         Video video;
         QString errorMessage;
-        const bool extracted = isMediaUrl
-            ? m_youTubeService.extractMediaUrl(mediaId, video, &errorMessage)
-            : m_youTubeService.extractVideo(mediaId, video);
-        if (!extracted && serviceId == QStringLiteral("youtube") && !isMediaUrl) {
-            const QString fixturePath = QStringLiteral(UPipe_SOURCE_DIR) + QStringLiteral("/tests/fixtures/youtube_video_fixture.json");
-            QFile fixture(fixturePath);
-            if (fixture.exists() && fixture.open(QIODevice::ReadOnly)) {
-                m_youTubeService.parseVideo(fixture.readAll(), video);
-            }
-        }
+        const QString mediaUrl = isMediaUrl
+            ? mediaId
+            : QStringLiteral("https://www.youtube.com/watch?v=") + mediaId;
+        m_youTubeService.extractMediaUrl(mediaUrl, video, &errorMessage);
         if (video.id.isEmpty()) {
             if (!errorMessage.isEmpty()) {
                 result.insert(QStringLiteral("error"), errorMessage);
@@ -356,14 +350,6 @@ QVariantMap UPipeApplication::extractVideo(const QString& serviceId, const QStri
         HttpRequestResult response = client.fetch(requestUrl);
         if (response.ok) {
             payload = response.body;
-        }
-    }
-
-    if (payload.isEmpty()) {
-        const QString fixturePath = QStringLiteral(UPipe_SOURCE_DIR) + QStringLiteral("/tests/fixtures/soundcloud_track_fixture.json");
-        QFile fixture(fixturePath);
-        if (fixture.exists() && fixture.open(QIODevice::ReadOnly)) {
-            payload = fixture.readAll();
         }
     }
 
