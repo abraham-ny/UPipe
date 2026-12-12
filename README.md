@@ -22,7 +22,7 @@ UPipe is a privacy-focused, native multi-service media streaming application for
 
 ## Current status
 
-UPipe 0.1.22 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL).
+UPipe 0.1.23 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL).
 
 - **Find:** search YouTube, SoundCloud, PeerTube, Bandcamp and media.ccc.de,
   with "More results" at the end of the list.

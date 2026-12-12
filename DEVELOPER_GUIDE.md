@@ -8,7 +8,7 @@ step-by-step guides for common jobs.
 For using the app, see [USER_GUIDE.md](USER_GUIDE.md). The Ubuntu Touch
 build-and-install reference is in [UBUNTU_TOUCH.md](UBUNTU_TOUCH.md).
 
-Written for UPipe 0.1.22, tested on a Google Pixel 3a XL (`bonito`, arm64)
+Written for UPipe 0.1.23, tested on a Google Pixel 3a XL (`bonito`, arm64)
 with Ubuntu Touch 24.04.
 
 ---
@@ -92,7 +92,7 @@ with Ubuntu Touch 24.04.
 | Packaging | **click** + **AppArmor** (`upipe.apparmor`: `networking`, `audio`, `video`) | Installing on Ubuntu Touch |
 | Phone build host | **Libertine** container (`noble`, arm64) | Building on the phone itself |
 | Optional | **Clickable** (`clickable.yaml`) | Cross-building from a PC with Docker |
-| CI | GitHub Actions (`.github/workflows`) | Native build and tests on Ubuntu 24.04; release packaging |
+| CI | GitHub Actions (`.github/workflows/release.yml`) | Native build and tests on every push. A `v*` tag also builds arm64/armhf/amd64 clicks with Clickable, bundling checksum-verified yt-dlp and Deno (none for armhf), and publishes a GitHub release |
 | Shell | **Lomiri** on **Mir**; Qt platform plugin `ubuntumirclient` | Window management, launcher, app lifecycle |
 
 ---
@@ -295,7 +295,27 @@ and `--js-runtimes deno:<path>`, and applies a timeout.
   instead of the selected service. That lets a SoundCloud item play while
   YouTube is selected.
 
-### 4.5 History
+### 4.5 Autoplay
+
+- `autoplayEnabled` is set from the `autoplay` setting, which defaults to
+  `true`. The player's **↻ Autoplay** button and the Settings switch both go
+  through `setAutoplay()`.
+- `upNext()` returns the next playlist item when a playlist plays.
+  Otherwise it returns the feed result after `loadedMediaId`, or `null`.
+- At a genuine `EndOfMedia` (see [§7.2](#72-media-hub-the-phones-player)),
+  `playNextAutomatically()` runs if autoplay is on and `upNext()` isn't
+  null; otherwise playback stops.
+- *Up next* in the player binds to `upNext()`. QML re-evaluates it when
+  `playQueue`, `searchResults` or `loadedMediaId` change.
+
+### 4.6 Waiting messages
+
+`waitingMessages` holds 42 short jokes. A timer that runs while
+`workInProgress || awaitingPlayback` picks a different one every 4.5 s.
+They show in the player's loading cover, the empty feed, the download
+dialog and the "More results" button.
+
+### 4.7 History
 
 - **Watch history:**
   - `playMediaAsync` writes the row (position 0) plus its details.
@@ -625,6 +645,8 @@ Packing about 180 MB at low priority takes a few minutes; that is normal.
       itself.
 - [ ] `CHANGELOG.md` entry.
 - [ ] No `bundle/`, `.click` or `.db` files staged in git.
+- [ ] To publish: push a tag `v<version>`. CI builds the clicks (with yt-dlp
+      and Deno downloaded and verified) and creates the GitHub release.
 
 ### 9.4 Adding a service
 
@@ -695,7 +717,7 @@ PlaybackStatus changed to: "playing"
 | Downloads only inside the app | Sandbox | Export through **Content Hub** |
 | HLS-only formats can't be downloaded | One-file downloader | Segment downloader + remux, or yt-dlp download with ffmpeg |
 | Subscriptions can't be added from the UI | Not implemented | Add from the selection card (channel id is in the result) |
-| Autoplay, background playback, download quality, mobile-data confirm | Settings saved but unused | Wire them up, or remove them |
+| Background playback, download quality, mobile-data confirm | Settings saved but unused | Wire them up, or remove them |
 | No "continue where you left off" | Position is saved but not used | Seek to `positionSeconds` after playback starts from history |
 | Stream info line shows the first listed stream (e.g. 256x144) | Display only | Show the stream actually chosen |
 

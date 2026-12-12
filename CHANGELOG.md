@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.23
+
+- Autoplay works: at the end of a video the next playlist item or feed
+  result plays, with "Up next" shown. Switch it in the player (↻ Autoplay)
+  or in Settings; on by default.
+- 42 little messages, shown at random while waiting.
+- Player: title on up to two lines; Playlist, Download and Autoplay in their
+  own row; controls no longer cut off on phones.
+- Release clicks built by CI now bundle yt-dlp and Deno (checksum-verified).
+
 ## 0.1.22
 
 - "More results" at the end of the feed loads the next page (all services).

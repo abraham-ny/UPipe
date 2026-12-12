@@ -51,6 +51,100 @@ ApplicationWindow {
         upipeApp.searchAsync(selectedService, query, 1)
     }
 
+    // Shown at random while UPipe waits for a stream, a search or formats.
+    readonly property var waitingMessages: [
+        "Untangling the internet's tubes…",
+        "Asking the servers nicely…",
+        "Warming up the pixels…",
+        "Feeding the hamsters that run the phone…",
+        "Counting to 18 very slowly…",
+        "Convincing YouTube we're a real browser…",
+        "Polishing the play button…",
+        "Teaching electrons to dance…",
+        "Brewing a fresh pot of bytes…",
+        "Reticulating splines…",
+        "Rolling out the red carpet for your video…",
+        "Shaking the internet gently…",
+        "Waking up the stream from its nap…",
+        "Herding packets into a neat line…",
+        "Bribing the buffer with cookies…",
+        "Tuning the tubes to the right channel…",
+        "Adding extra sparkle…",
+        "Your phone is thinking really hard…",
+        "Dusting off the frames…",
+        "Making popcorn while you wait 🍿",
+        "Almost there. Probably.",
+        "Looking for the remote control…",
+        "Solving YouTube's riddle…",
+        "Unrolling the film reel…",
+        "Aligning the satellites…",
+        "Translating JavaScript into patience…",
+        "Tickling the server until it laughs…",
+        "Good things come to those who wait…",
+        "Stretching before the big show…",
+        "Charging the flux capacitor…",
+        "Calibrating the volume knob we don't have…",
+        "Checking under the couch for bits…",
+        "Your video is putting its shoes on…",
+        "Fetching. Good fetching. Who's a good stream?",
+        "Untying knots in the network cable…",
+        "Assembling 360 very fine lines…",
+        "Negotiating with a cloud…",
+        "Turning coffee into code into video…",
+        "Opening the curtains…",
+        "Hold tight, the hamsters are sprinting…",
+        "Penguins are carrying your data across the ice…",
+        "One more moment of mystery…"
+    ]
+    property string waitingMessage: waitingMessages[0]
+
+    function nextWaitingMessage() {
+        let next = waitingMessage
+        while (next === waitingMessage && waitingMessages.length > 1)
+            next = waitingMessages[Math.floor(Math.random() * waitingMessages.length)]
+        waitingMessage = next
+    }
+
+    Timer {
+        interval: 4500
+        repeat: true
+        triggeredOnStart: true
+        running: upipeApp.workInProgress || awaitingPlayback
+        onTriggered: nextWaitingMessage()
+    }
+
+    // Autoplay: at the end of a media, play the next playlist item or, outside
+    // a playlist, the next feed result. Switchable in the player and settings.
+    property bool autoplayEnabled: upipeApp.getSetting("autoplay", "true").toString() === "true"
+
+    function setAutoplay(on) {
+        autoplayEnabled = on
+        upipeApp.setSetting("autoplay", on ? "true" : "false")
+    }
+
+    // What autoplay would play next, or null.
+    function upNext() {
+        if (queueActive)
+            return playQueueIndex + 1 < playQueue.length ? playQueue[playQueueIndex + 1] : null
+        for (let i = 0; i < searchResults.length; ++i) {
+            if (searchResults[i].id === loadedMediaId)
+                return i + 1 < searchResults.length ? searchResults[i + 1] : null
+        }
+        return null
+    }
+
+    function playNextAutomatically() {
+        if (queueActive) {
+            playQueueAt(playQueueIndex + 1)
+            return
+        }
+        const next = upNext()
+        if (next) {
+            selectedResult = next
+            playSelected()
+        }
+    }
+
     // "More results" at the end of the feed: next page of the same search.
     property string feedQuery: ""
     property int feedPage: 1
@@ -261,8 +355,12 @@ ApplicationWindow {
         implicitHeight: 48
         font.pixelSize: 16
         font.bold: true
+        leftPadding: 10
+        rightPadding: 10
         contentItem: Text {
-            text: (accentButton.glyph.length > 0 ? accentButton.glyph + "  " : "") + accentButton.text
+            text: accentButton.glyph.length > 0 && accentButton.text.length > 0
+                ? accentButton.glyph + "  " + accentButton.text
+                : accentButton.glyph + accentButton.text
             font: accentButton.font
             color: accentButton.primary ? accentButton.labelColor : serviceAccent
             horizontalAlignment: Text.AlignHCenter
@@ -902,7 +1000,7 @@ ApplicationWindow {
                                 width: Math.min(parent.width, 360)
                                 primary: false
                                 glyph: loadingMore ? "" : "\u2193"
-                                text: loadingMore ? "Loading more results\u2026"
+                                text: loadingMore ? waitingMessage
                                     : (feedHasMore ? "More results" : "No more results")
                                 enabled: feedHasMore && !loadingMore
                                 onClicked: loadMoreResults()
@@ -1029,7 +1127,7 @@ ApplicationWindow {
                         Label {
                             anchors.centerIn: parent
                             visible: searchResults.length === 0
-                            text: upipeApp.workInProgress ? "Loading " + selectedService + " feed..." : (selectedService === "youtube_music" ? "YouTube Music is not live-supported yet" : upipeApp.status)
+                            text: upipeApp.workInProgress ? "Loading " + selectedService + " feed\u2026\n\n" + waitingMessage : (selectedService === "youtube_music" ? "YouTube Music is not live-supported yet" : upipeApp.status)
                             color: secondaryText
                             wrapMode: Text.Wrap
                             width: parent.width - 32
@@ -1829,8 +1927,8 @@ ApplicationWindow {
                                     Text { text: "Player"; color: primaryText; font.bold: true }
                                     Switch {
                                         text: "Autoplay next item"
-                                        checked: upipeApp.getSetting("autoplay", "false").toString() === "true"
-                                        onToggled: setPreference("autoplay", checked ? "true" : "false")
+                                        checked: autoplayEnabled
+                                        onToggled: setAutoplay(checked)
                                         contentItem: Text { text: parent.text; color: primaryText; leftPadding: parent.indicator.width + 8; verticalAlignment: Text.AlignVCenter }
                                     }
                                     Switch {
@@ -1914,8 +2012,10 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             text: selectedResult ? selectedResult.title : "Now playing"
                             color: primaryText
-                            font.pixelSize: 18
+                            font.pixelSize: 17
                             font.bold: true
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                             elide: Text.ElideRight
                         }
                         Text {
@@ -1926,22 +2026,7 @@ ApplicationWindow {
                             elide: Text.ElideRight
                         }
                     }
-                    AccentButton {
-                        primary: false
-                        glyph: "+"
-                        text: "Playlist"
-                        font.pixelSize: root.width < 520 ? 14 : 16
-                        visible: selectedResult !== null && !selectedResult.local
-                        onClicked: addSelectedToPlaylist()
-                    }
-                    AccentButton {
-                        primary: false
-                        glyph: "↓"
-                        text: "Download"
-                        font.pixelSize: root.width < 520 ? 14 : 16
-                        enabled: selectedResult !== null
-                        onClicked: downloadSelected()
-                    }
+
                 }
 
                 // Playlist playback: position and previous/next.
@@ -2154,6 +2239,15 @@ ApplicationWindow {
                                 color: "#e5e7eb"
                                 font.pixelSize: 13
                             }
+                            Text {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.Wrap
+                                text: waitingMessage
+                                font.italic: true
+                                color: "#e5e7eb"
+                                font.pixelSize: 13
+                            }
                         }
                     }
 
@@ -2224,6 +2318,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.preferredWidth: 3
                         implicitHeight: 54
+                        font.pixelSize: root.width < 520 ? 15 : 16
                         glyph: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "❚❚" : "▶"
                         text: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "Pause" : "Play"
                         enabled: mediaPlayer.source.toString().length > 0
@@ -2246,7 +2341,7 @@ ApplicationWindow {
                         primary: false
                         font.pixelSize: 14
                         glyph: "■"
-                        text: "Stop"
+                        text: root.width < 520 ? "" : "Stop"
                         enabled: mediaPlayer.source.toString().length > 0 || upipeApp.workInProgress
                         onClicked: {
                             upipeApp.cancelPendingPlayback()
@@ -2264,6 +2359,58 @@ ApplicationWindow {
                     visible: !playerFullScreen && Qt.platform.pluginName === "ubuntumirclient"
                     text: "Volume: use the phone's volume buttons"
                     color: secondaryText
+                }
+
+                // Actions for the media in the player, and autoplay.
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: !playerFullScreen
+                    spacing: 8
+                    AccentButton {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 2
+                        implicitHeight: 44
+                        primary: false
+                        font.pixelSize: 14
+                        glyph: "+"
+                        text: "Playlist"
+                        enabled: selectedResult !== null && !selectedResult.local
+                        onClicked: addSelectedToPlaylist()
+                    }
+                    AccentButton {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 2
+                        implicitHeight: 44
+                        primary: false
+                        font.pixelSize: 14
+                        glyph: "\u2193"
+                        text: "Download"
+                        enabled: selectedResult !== null && !selectedResult.local
+                        onClicked: downloadSelected()
+                    }
+                    AccentButton {
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 2
+                        implicitHeight: 44
+                        primary: autoplayEnabled
+                        font.pixelSize: 14
+                        glyph: "\u21bb"
+                        text: autoplayEnabled ? "Autoplay on" : "Autoplay off"
+                        onClicked: {
+                            setAutoplay(!autoplayEnabled)
+                            showToast(autoplayEnabled ? "Autoplay on: the next item starts by itself"
+                                                      : "Autoplay off: playback stops at the end")
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: !playerFullScreen && autoplayEnabled && upNext() !== null
+                    text: "Up next: " + (upNext() ? upNext().title : "")
+                    color: secondaryText
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
                 }
 
                 RowLayout {
@@ -2457,11 +2604,11 @@ ApplicationWindow {
                 const nearEnd = mediaPlayer.duration > 0 && lastPosition >= mediaPlayer.duration - 5000
                 if (!nearEnd || Date.now() - sourceChangedAt < 3000 || upipeApp.workInProgress)
                     return
-                if (queueActive && playQueueIndex + 1 < playQueue.length) {
-                    playQueueAt(playQueueIndex + 1)
+                if (autoplayEnabled && upNext() !== null) {
+                    playNextAutomatically()
                 } else {
                     upipeApp.stopPlayback()
-                    if (queueActive) {
+                    if (queueActive && playQueueIndex + 1 >= playQueue.length) {
                         showToast("\u2713 Playlist finished: " + playQueueName)
                         clearQueue()
                     }
@@ -2753,7 +2900,7 @@ ApplicationWindow {
             Text {
                 Layout.fillWidth: true
                 text: upipeApp.workInProgress
-                    ? "Extracting available formats..."
+                    ? "Extracting available formats\u2026\n" + waitingMessage
                     : (downloadFormats.length > 0
                         ? "Choose format"
                         : "No downloadable format: this media is only offered as a stream playlist.")
