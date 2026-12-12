@@ -144,9 +144,16 @@ adb shell journalctl --user -f SYSLOG_IDENTIFIER=aa-exec
 adb shell journalctl -f SYSLOG_IDENTIFIER=media-hub-server
 # sandbox denials
 adb shell dmesg | grep 'DENIED.*upipe'
-# screenshot (raw 1080x2160 RGBA on the Pixel 3a XL)
+# screenshot (raw 1080x2160 RGBA on the Pixel 3a XL) -- see the warning below
 adb shell mirscreencast -m /run/user/32011/mir_socket_trusted -n 1 -f /tmp/shot.rgba
 ```
+
+> **`mirscreencast` freezes the app you capture.** When the capture
+> ends, Mir tells the app its window is hidden, and Qt stops drawing it
+> (`qt.scenegraph.renderloop: - not exposed, abort`). Sound, controls and
+> the video position carry on, but the picture stays still until the app is
+> shown again. Prefer the phone's own screenshot (Volume Up + Volume Down);
+> it does not affect the app. Seen on the Pixel 3a XL with Ubuntu Touch 24.04.
 
 A healthy playback looks like this in the app log:
 
