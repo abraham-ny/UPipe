@@ -43,7 +43,9 @@ jobs:
   build-click:
     name: Build Click package (${{ matrix.arch }})
     needs: test
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Tags build the release; a manual run builds test clicks from any branch
+    # (downloadable as workflow artifacts, nothing is published).
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -72,7 +74,13 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          version="${RELEASE_TAG#v}"
+          if [[ "$RELEASE_TAG" == v* ]]; then
+            version="${RELEASE_TAG#v}"
+          else
+            # Test build from a branch: keep the manifest's version and add
+            # the run number, so it installs over the release (e.g. 0.1.27.123).
+            version="$(jq -r .version manifest.json).${{ github.run_number }}"
+          fi
           jq --arg version "$version" '.version = $version' manifest.json > manifest.json.tmp
           mv manifest.json.tmp manifest.json
 
@@ -104,6 +112,7 @@ jobs:
             sha256sum -c "$deno.zip.sha256sum"
             unzip -q "$deno.zip"
             chmod +x deno
+            curl -fsSL -o deno-LICENSE.md https://raw.githubusercontent.com/denoland/deno/main/LICENSE.md
           fi
           rm -f ./*.zip ./*.sha256sum SHA2-256SUMS
           ls -la . yt-dlp
@@ -118,6 +127,9 @@ jobs:
           test -n "$package_path"
           mv "$package_path" "$PWD/dist/UPipe-${TARGET_ARCH}.click"
           test -s "dist/UPipe-${TARGET_ARCH}.click"
+          # Same checks the OpenStore runs (FooPipe#29)
+          clickable review "dist/UPipe-${TARGET_ARCH}.click"
+          dpkg-deb -c "dist/UPipe-${TARGET_ARCH}.click" | grep -E 'licenses/|THIRD_PARTY_LICENSES'
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4

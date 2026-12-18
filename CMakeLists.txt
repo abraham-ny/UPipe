@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.16)
 
-project(UPipe VERSION 0.1.24 LANGUAGES CXX)
+project(UPipe VERSION 0.1.31 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -13,10 +13,12 @@ find_package(Threads REQUIRED)
 
 add_library(upipe_core STATIC
     core/networking/HttpClient.cpp
+    core/networking/MirrorResolver.cpp
     core/extraction/ParsingUtils.cpp
     core/extraction/ServiceRegistry.cpp
     core/extraction/YtDlpRunner.cpp
     core/playback/PlaybackEngine.cpp
+    core/playback/StreamSelection.cpp
     core/downloads/DownloadManager.cpp
     core/database/DatabaseManager.cpp
     services/soundcloud/SoundCloudService.cpp
@@ -80,6 +82,35 @@ add_executable(bandcamp_tests
 
 add_executable(mediaccc_tests
     tests/unit/test_mediaccc_service.cpp
+)
+
+add_executable(mirror_resolver_tests
+    tests/unit/test_mirror_resolver.cpp
+)
+
+target_include_directories(mirror_resolver_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}
+)
+
+target_link_libraries(mirror_resolver_tests PRIVATE
+    upipe_core
+    Qt5::Core
+    Qt5::Network
+    Qt5::Test
+)
+
+add_executable(stream_selection_tests
+    tests/unit/test_stream_selection.cpp
+)
+
+target_include_directories(stream_selection_tests PRIVATE
+    ${CMAKE_SOURCE_DIR}
+)
+
+target_link_libraries(stream_selection_tests PRIVATE
+    upipe_core
+    Qt5::Core
+    Qt5::Test
 )
 
 add_executable(playback_download_tests
@@ -215,6 +246,10 @@ install(FILES manifest.json upipe.apparmor upipe.desktop
 install(FILES assets/upipe.svg
     DESTINATION assets
 )
+# License and privacy notes travel with the click (OpenStore, FooPipe#30)
+install(FILES LICENSE THIRD_PARTY_NOTICES.md PRIVACY.md
+    DESTINATION licenses
+)
 
 # Optional bundled extractor for Ubuntu Touch (the sandbox cannot run system programs).
 # Put the official standalone yt-dlp build in bundle/yt-dlp/ (executable named yt-dlp)
@@ -225,6 +260,9 @@ if(EXISTS "${UPIPE_BUNDLE_DIR}/yt-dlp/yt-dlp")
 endif()
 if(EXISTS "${UPIPE_BUNDLE_DIR}/deno")
     install(PROGRAMS "${UPIPE_BUNDLE_DIR}/deno" DESTINATION .)
+endif()
+if(EXISTS "${UPIPE_BUNDLE_DIR}/deno-LICENSE.md")
+    install(FILES "${UPIPE_BUNDLE_DIR}/deno-LICENSE.md" DESTINATION licenses)
 endif()
 
 set_target_properties(upipe_tests PROPERTIES
@@ -238,6 +276,8 @@ add_test(NAME upipe_tests COMMAND upipe_tests)
 add_test(NAME peertube_tests COMMAND peertube_tests)
 add_test(NAME bandcamp_tests COMMAND bandcamp_tests)
 add_test(NAME mediaccc_tests COMMAND mediaccc_tests)
+add_test(NAME stream_selection_tests COMMAND stream_selection_tests)
+add_test(NAME mirror_resolver_tests COMMAND mirror_resolver_tests)
 add_test(NAME playback_download_tests COMMAND playback_download_tests)
 add_test(NAME database_tests COMMAND database_tests)
 add_test(NAME youtube_tests COMMAND youtube_tests)

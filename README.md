@@ -1,6 +1,6 @@
 # UPipe
 
-UPipe is a privacy-focused, native multi-service media streaming application for Ubuntu Touch and Linux desktop.
+UPipe is a privacy-focused, native multi-service media streaming application for Ubuntu Touch phones and tablets and the Linux desktop.
 
 ## Documentation
 
@@ -11,6 +11,10 @@ UPipe is a privacy-focused, native multi-service media streaming application for
   instructions (starts with a TL;DR).
 - **[Ubuntu Touch reference](UBUNTU_TOUCH.md)**: building on and installing to
   a phone, media-hub pitfalls, debugging.
+- **[Privacy](PRIVACY.md)**: UPipe collects nothing; which servers it
+  contacts and what stays on the device.
+- **[Third-party notices](THIRD_PARTY_NOTICES.md)**: licenses of the bundled
+  yt-dlp and Deno.
 
 ## Project goals
 
@@ -22,7 +26,18 @@ UPipe is a privacy-focused, native multi-service media streaming application for
 
 ## Current status
 
-UPipe 0.1.24 runs on Ubuntu Touch 24.04 (tested on a Pixel 3a XL).
+UPipe 0.1.31 runs on Ubuntu Touch 24.04 phones and tablets.
+
+### Tested devices
+
+| Device | Ubuntu Touch | Video | Notes |
+|---|---|---|---|
+| Google Pixel 3a XL | 24.04-1.x stable | ✅ | Reference phone |
+| OnePlus Nord N100 | 24.04-2.x daily | ✅ | Small screen (720 px wide) |
+| Lenovo Tab M10 (TB-X605) | 24.04-1.x daily | ✅ from system build **708** | Tablet; on older builds video makes the system's media service hang – update the system, or use *Settings › Player › Audio only* |
+
+On devices that can't play video, UPipe offers to play the sound only.
+The phone layout is used on tablets for now.
 
 - **Find:** search YouTube, SoundCloud, PeerTube, Bandcamp and media.ccc.de,
   with "More results" at the end of the list.
@@ -41,16 +56,18 @@ See the [user guide](USER_GUIDE.md) for details and limitations.
 
 Taken on a Pixel 3a XL with Ubuntu Touch 24.04.
 
-| Feed | More results | Player |
+| Feed | Selected | Player |
 |:---:|:---:|:---:|
-| <img src="docs/screenshots/feed.png" width="240" alt="Feed with YouTube search results, durations on the thumbnails"> | <img src="docs/screenshots/more-results.png" width="240" alt="Loading more results with a random waiting message"> | <img src="docs/screenshots/player.png" width="240" alt="Player with seek bar, controls, playlist and download buttons, autoplay and up next"> |
-| **Playlist** | **Downloads** | **Library** |
-| <img src="docs/screenshots/playlist.png" width="240" alt="Open playlist with Play all and up, down and remove buttons"> | <img src="docs/screenshots/downloads.png" width="240" alt="Saved files with Play and Delete"> | <img src="docs/screenshots/library.png" width="240" alt="Watch and search history with play, remove and clear all"> |
+| <img src="docs/screenshots/feed.png" width="240" alt="media.ccc.de feed with recent talks and their conferences"> | <img src="docs/screenshots/selected.png" width="240" alt="Selected talk: Play across the card, Download and Playlist below"> | <img src="docs/screenshots/player.png" width="240" alt="Player with video, seek bar, the playing stream's resolution and codecs, Playlist and Download buttons, autoplay and up next"> |
+| **More results** | **Playlist** | **Downloads** |
+| <img src="docs/screenshots/more-results.png" width="240" alt="End of the feed with the More results button"> | <img src="docs/screenshots/playlist.png" width="240" alt="Open playlist with Play all and up, down and remove buttons"> | <img src="docs/screenshots/downloads.png" width="240" alt="Saved files with Play and Delete"> |
+| **Library** | | |
+| <img src="docs/screenshots/library.png" width="240" alt="Watch and search history with play, remove and clear all"> | | |
 
 ## Install
 
 Download the click for your phone from the
-[latest release](https://github.com/half-refactored/UPipe/releases/latest)
+[latest release](https://github.com/abraham-ny/UPipe/releases/latest)
 (`UPipe-arm64.click` for most phones, such as the Pixel 3a XL) and install it
 with the OpenStore app or `click install`. Building it yourself is described
 in [UBUNTU_TOUCH.md](UBUNTU_TOUCH.md).
@@ -76,3 +93,6 @@ cmake --build build
 
 Abraham (abraham-ny)
 Website: https://abrahamonline.netlify.app
+
+The bundled yt-dlp and Deno keep their own licenses, see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

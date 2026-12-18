@@ -1,5 +1,83 @@
 # Changelog
 
+## 0.1.31 – ready for the OpenStore
+
+- The click now targets Ubuntu Touch 24.04 (`ubuntu-touch-24.04-1.x`,
+  AppArmor policy 2404.1) instead of 20.04, so the OpenStore will only offer
+  it to devices it runs on (half-refactored/FooPipe#25).
+- `clickable review` – the same checks the OpenStore runs – passes and now
+  runs on every build (half-refactored/FooPipe#29).
+- New [PRIVACY.md](PRIVACY.md): UPipe collects nothing, talks directly to
+  the services, and keeps history, playlists and downloads on the device.
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the bundled yt-dlp
+  and Deno and everything inside them. The license and privacy notes are
+  included in the click under `licenses/` (half-refactored/FooPipe#30).
+- Tested on the Pixel 3a XL (24.04-1.x stable) and OnePlus Nord N100
+  (24.04-2.x daily): media.ccc in HD/SD through mirrors, YouTube, app runs
+  confined under the new profile.
+
+## 0.1.30
+
+- **media.ccc talks start reliably again.** Their CDN sends every request
+  to a random mirror, and when that mirror was down the video didn't start.
+  UPipe now checks the mirror first and asks for another one if needed
+  ("Finding a working mirror…") (half-refactored/FooPipe#58).
+- The info line under the seek bar describes the stream that is actually
+  playing (resolution, codecs, or "Audio only") instead of the first one in
+  the list (half-refactored/FooPipe#9).
+- Phones: no more cut-off buttons. On the selection card **Play** takes the
+  whole first row, Download and Playlist share the second; the "Play audio
+  only" offer stacks its buttons and uses a neutral text (half-refactored/FooPipe#45).
+- New screenshots in the README and user guide.
+
+## 0.1.29
+
+- After an automatic retry the status line returns to "Player ready"
+  instead of still saying "trying again" (half-refactored/FooPipe#59).
+- **Tablets:** tested on the Lenovo Tab M10 (TB-X605). Video works from
+  Ubuntu Touch system build 708 on; older builds of that tablet can't play
+  video at all (half-refactored/FooPipe#48) – use *Audio only* there. The phone layout is used on
+  tablets for now.
+- Tested on three devices: Pixel 3a XL, OnePlus Nord N100, Lenovo Tab M10.
+- For developers: remote device testing over adb (`docs/DEVICE_TESTING.md`,
+  `scripts/devices/`).
+
+## 0.1.28
+
+- Playlists: **Next** no longer gets stuck at 0:00. When a new stream
+  doesn't start (media-hub sometimes drops it), UPipe reloads it once
+  and otherwise says so instead of looking frozen (half-refactored/FooPipe#43, half-refactored/FooPipe#49).
+- When a video doesn't start, the player offers **Play audio only** and
+  **Always audio only**. New setting: Settings › Player › *Audio only
+  (no video)* – for devices that can't play video, such as the Lenovo
+  Tab M10 on Ubuntu Touch 24.04 (half-refactored/FooPipe#48).
+- YouTube audio now picks the better-quality stream (bitrates with
+  decimals were read as 0).
+
+## 0.1.27
+
+- media.ccc talks now really play as video with sound. 0.1.26 still
+  played the MP3: playback goes through yt-dlp, which reports the sound
+  of media.ccc's video files as unknown, and that was read as "silent".
+  The video quality setting now takes effect for media.ccc too.
+
+## 0.1.26
+
+- media.ccc talks play as video with sound instead of only the MP3: audio
+  and video files are told apart, MP4 is preferred over WebM.
+- Settings → Player → Video quality: Best available, up to 1080p, 720p
+  (default) or 480p, or Lowest (data saver).
+- Groundwork for tablets: named size classes (compact, medium, expanded);
+  the phone layout is unchanged.
+- Developer tools: branch model, `scripts/setup-dev-env.sh`,
+  `scripts/install-on-phone.sh`.
+
+## 0.1.25
+
+- Version bump only; the changes below were developed in
+  [FooPipe](https://github.com/half-refactored/FooPipe) and are brought
+  back to UPipe unchanged apart from the name.
+
 ## 0.1.24
 
 - Autoplay now really starts the next item: media-hub stops the player at
