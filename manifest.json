@@ -2,10 +2,10 @@
   "name": "upipe.abraham",
   "description": "Native Qt multi-service media streaming application for Ubuntu Touch and Linux desktop.",
   "architecture": "@CLICK_ARCH@",
-  "framework": "ubuntu-sdk-20.04",
+  "framework": "ubuntu-touch-24.04-1.x",
   "maintainer": "Abraham <abraham-ny@users.noreply.github.com>",
   "title": "UPipe",
-  "version": "0.1.24",
+  "version": "0.1.31",
   "hooks": {
     "upipe": {
       "apparmor": "upipe.apparmor",

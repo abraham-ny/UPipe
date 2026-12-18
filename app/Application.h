@@ -101,6 +101,8 @@ public:
     Q_INVOKABLE void extractVideoAsync(const QString& serviceId, const QString& mediaId, const QString& mediaUrl = QString());
     Q_INVOKABLE void playMediaAsync(const QString& serviceId, const QString& mediaId, const QString& mediaUrl = QString());
     Q_INVOKABLE void resumePlayback();
+    // Plays the extracted media's audio stream instead of the video.
+    Q_INVOKABLE bool playAudioOnly();
     Q_INVOKABLE bool downloadUrl(const QString& url, const QString& fileName);
     int pendingDownloadCount() const;
     QVariantList downloadTasks() const;
@@ -157,6 +159,9 @@ private:
     int m_playRequestId = 0;
     int m_extractRequestId = 0;
     int m_searchRequestId = 0;
+    // Sets the chosen stream as source, starts it and records the history.
+    void beginPlayback(const QString& sourceUrl, const QVariantMap& video,
+        const QString& serviceId, const QString& mediaId, const QString& mediaUrl);
     QVariantMap m_extractedVideo;
     int m_playbackPosition = 0;
     QVariantList m_feedResults;

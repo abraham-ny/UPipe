@@ -1,5 +1,8 @@
 #include "Application.h"
 
+#include "core/networking/MirrorResolver.h"
+#include "core/playback/StreamSelection.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -65,7 +68,7 @@ UPipeApplication::~UPipeApplication()
 UPipeApplication::UPipeApplication(QObject* parent)
     : QObject(parent)
     , m_appName(QStringLiteral("UPipe"))
-    , m_version(QStringLiteral("0.1.24"))
+    , m_version(QStringLiteral("0.1.31"))
     , m_status(QStringLiteral("Ready"))
 {
     initializeServices();
@@ -874,45 +877,102 @@ void UPipeApplication::playMediaAsync(const QString& serviceId, const QString& m
             emit extractedVideoChanged();
             emit workInProgressChanged();
 
-            QString sourceUrl;
-            const QVariantList videoStreams = video.value(QStringLiteral("videoStreams")).toList();
-            const QVariantList audioStreams = video.value(QStringLiteral("audioStreams")).toList();
-            for (const QVariant& streamValue : videoStreams) {
-                const QVariantMap stream = streamValue.toMap();
-                if (stream.value(QStringLiteral("hasAudio")).toBool()) {
-                    sourceUrl = stream.value(QStringLiteral("url")).toString();
-                    break;
-                }
-            }
-            if (sourceUrl.isEmpty() && !audioStreams.isEmpty()) {
-                sourceUrl = audioStreams.first().toMap().value(QStringLiteral("url")).toString();
-            }
-            if (sourceUrl.isEmpty() && !videoStreams.isEmpty()) {
-                sourceUrl = videoStreams.first().toMap().value(QStringLiteral("url")).toString();
+            // "Audio only" (Settings, or offered when video doesn't work on a
+            // device): play the audio stream and never touch the video decoder.
+            const bool audioOnly = getSetting(QStringLiteral("audioOnly"), QStringLiteral("false")).toString() == QStringLiteral("true");
+            QString sourceUrl = audioOnly
+                ? upipe::streams::chooseAudioUrl(video.value(QStringLiteral("audioStreams")).toList())
+                : QString();
+            if (sourceUrl.isEmpty()) {
+                sourceUrl = upipe::streams::choosePlaybackUrl(
+                    video.value(QStringLiteral("videoStreams")).toList(),
+                    video.value(QStringLiteral("audioStreams")).toList(),
+                    getSetting(QStringLiteral("videoQuality"), upipe::streams::defaultVideoQuality()).toString());
             }
 
-            if (!sourceUrl.isEmpty()) {
-                m_playbackEngine.setSource(sourceUrl);
-                m_playbackEngine.play();
-                if (getSetting(QStringLiteral("saveWatchHistory"), QStringLiteral("true")).toString() == QStringLiteral("true")) {
-                    saveWatchPosition(serviceId, mediaId, video.value(QStringLiteral("title")).toString(), 0);
-                    m_database.saveWatchDetails(serviceId, mediaId, mediaUrl,
-                        video.value(QStringLiteral("author")).toString(),
-                        video.value(QStringLiteral("thumbnailUrl")).toString(),
-                        video.value(QStringLiteral("durationSeconds")).toInt());
-                    emit watchHistoryChanged();
-                }
-                emit playbackSourceChanged();
-                emit playbackStateChanged();
+            // media.ccc's CDN redirects to a random mirror that sometimes
+            // doesn't answer (FooPipe#58): check it first, off the GUI thread.
+            if (upipe::net::needsMirrorCheck(sourceUrl)) {
+                m_workInProgress = true;
+                emit workInProgressChanged();
+                m_status = QStringLiteral("Finding a working mirror...");
+                emit statusChanged();
+                std::thread([this, sourceUrl, video, serviceId, mediaId, mediaUrl, request]() {
+                    const QString resolved = upipe::net::resolveWorkingMirror(sourceUrl);
+                    QMetaObject::invokeMethod(this, [this, resolved, video, serviceId, mediaId, mediaUrl, request]() {
+                        if (request != m_playRequestId) {
+                            return;
+                        }
+                        m_workInProgress = false;
+                        emit workInProgressChanged();
+                        beginPlayback(resolved, video, serviceId, mediaId, mediaUrl);
+                    }, Qt::QueuedConnection);
+                }).detach();
+                return;
             }
-            m_status = sourceUrl.isEmpty()
-                ? (video.value(QStringLiteral("error")).toString().isEmpty()
-                    ? QStringLiteral("No playable stream found")
-                    : video.value(QStringLiteral("error")).toString())
-                : QStringLiteral("Player ready");
-            emit statusChanged();
+            beginPlayback(sourceUrl, video, serviceId, mediaId, mediaUrl);
         }, Qt::QueuedConnection);
     }).detach();
+}
+
+void UPipeApplication::beginPlayback(const QString& sourceUrl, const QVariantMap& video,
+    const QString& serviceId, const QString& mediaId, const QString& mediaUrl)
+{
+    if (!sourceUrl.isEmpty()) {
+        m_playbackEngine.setSource(sourceUrl);
+        m_playbackEngine.play();
+        if (getSetting(QStringLiteral("saveWatchHistory"), QStringLiteral("true")).toString() == QStringLiteral("true")) {
+            saveWatchPosition(serviceId, mediaId, video.value(QStringLiteral("title")).toString(), 0);
+            m_database.saveWatchDetails(serviceId, mediaId, mediaUrl,
+                video.value(QStringLiteral("author")).toString(),
+                video.value(QStringLiteral("thumbnailUrl")).toString(),
+                video.value(QStringLiteral("durationSeconds")).toInt());
+            emit watchHistoryChanged();
+        }
+        emit playbackSourceChanged();
+        emit playbackStateChanged();
+    }
+    m_status = sourceUrl.isEmpty()
+        ? (video.value(QStringLiteral("error")).toString().isEmpty()
+            ? QStringLiteral("No playable stream found")
+            : video.value(QStringLiteral("error")).toString())
+        : QStringLiteral("Player ready");
+    emit statusChanged();
+}
+
+bool UPipeApplication::playAudioOnly()
+{
+    const QString url = upipe::streams::chooseAudioUrl(
+        m_extractedVideo.value(QStringLiteral("audioStreams")).toList());
+    if (url.isEmpty()) {
+        m_status = QStringLiteral("This media has no separate audio stream");
+        emit statusChanged();
+        return false;
+    }
+    const int request = m_playRequestId;
+    auto start = [this, request](const QString& source) {
+        if (request != m_playRequestId) {
+            return;
+        }
+        m_playbackEngine.stop();
+        m_playbackEngine.setSource(source);
+        m_playbackEngine.play();
+        emit playbackSourceChanged();
+        emit playbackStateChanged();
+        m_status = QStringLiteral("Playing audio only");
+        emit statusChanged();
+    };
+    if (upipe::net::needsMirrorCheck(url)) {
+        m_status = QStringLiteral("Finding a working mirror...");
+        emit statusChanged();
+        std::thread([this, url, start]() {
+            const QString resolved = upipe::net::resolveWorkingMirror(url);
+            QMetaObject::invokeMethod(this, [start, resolved]() { start(resolved); }, Qt::QueuedConnection);
+        }).detach();
+        return true;
+    }
+    start(url);
+    return true;
 }
 
 void UPipeApplication::resumePlayback()

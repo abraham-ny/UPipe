@@ -14,6 +14,18 @@ ApplicationWindow {
     title: upipeApp.appName + " " + upipeApp.version
     color: pageBackground
 
+    // Responsive layout, mobile first. The phone layout is the base; wider
+    // windows (tablets, desktop, convergence) add to it. Widths in logical px.
+    //   compact   < 520        phones
+    //   medium    520 – 839    tablets in portrait, small windows
+    //   expanded  >= 840       tablets in landscape, desktop monitors
+    // See docs/TABLET_SUPPORT.md.
+    readonly property int compactMaxWidth: 520
+    readonly property int expandedMinWidth: 840
+    readonly property bool isCompact: width < compactMaxWidth
+    readonly property bool isExpanded: width >= expandedMinWidth
+    readonly property string layoutClass: isCompact ? "compact" : (isExpanded ? "expanded" : "medium")
+
     property string themeMode: upipeApp.getSetting("theme", "light").toString()
     property bool isTrueBlack: themeMode === "true_black"
     property bool isDarkTheme: themeMode === "dark" || isTrueBlack
@@ -210,6 +222,8 @@ ApplicationWindow {
     function playSelected(keepQueue) {
         if (!selectedResult)
             return
+        videoFailed = false
+        audioFallbackTried = false
 
         if (!keepQueue)
             clearQueue()
@@ -345,12 +359,28 @@ ApplicationWindow {
         return (hours > 0 ? hours + ":" : "") + paddedMinutes + ":" + (seconds < 10 ? "0" : "") + seconds
     }
 
+    // Describes the stream that is actually playing (the one the app chose by
+    // quality or "Audio only"), not simply the first one in the list (FooPipe#9).
+    // True if `source` plays `streamUrl`: the same address, or the same media.ccc
+    // file on the mirror the CDN redirect was resolved to (FooPipe#58).
+    function isPlayingStream(source, streamUrl) {
+        if (!streamUrl)
+            return false
+        if (source === streamUrl)
+            return true
+        const events = streamUrl.indexOf("/events/")
+        return events > 0 && source.endsWith(streamUrl.substring(events))
+    }
+
     function playbackDetails() {
+        const source = upipeApp.playbackSource.toString()
         const videoStreams = upipeApp.extractedVideo.videoStreams || []
         const audioStreams = upipeApp.extractedVideo.audioStreams || []
         const details = []
-        if (videoStreams.length > 0) {
-            const stream = videoStreams[0]
+        for (let i = 0; i < videoStreams.length; ++i) {
+            const stream = videoStreams[i]
+            if (!isPlayingStream(source, stream.url))
+                continue
             if (stream.width > 0 && stream.height > 0)
                 details.push(stream.width + "x" + stream.height)
             else if (stream.height > 0)
@@ -359,10 +389,22 @@ ApplicationWindow {
                 details.push(stream.videoCodec)
             if (stream.fps > 0)
                 details.push(stream.fps + " fps")
+            if (stream.audioCodec && stream.audioCodec !== "none")
+                details.push(stream.audioCodec)
+            return details.length > 0 ? details.join(" \u00b7 ") : "Video stream"
         }
-        if (audioStreams.length > 0 && audioStreams[0].codec)
-            details.push(audioStreams[0].codec)
-        return details.length > 0 ? details.join(" · ") : "Media stream"
+        for (let j = 0; j < audioStreams.length; ++j) {
+            const audio = audioStreams[j]
+            if (!isPlayingStream(source, audio.url))
+                continue
+            details.push("Audio only")
+            if (audio.codec)
+                details.push(audio.codec)
+            if (audio.bitrate > 0)
+                details.push(audio.bitrate + " kbit/s")
+            return details.join(" \u00b7 ")
+        }
+        return "Media stream"
     }
 
     // Ubuntu Touch's media plugin can always seek but never emits
@@ -829,11 +871,11 @@ ApplicationWindow {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: root.width < 520 ? 10 : 18
-                anchors.rightMargin: root.width < 520 ? 10 : 18
+                anchors.leftMargin: root.isCompact ? 10 : 18
+                anchors.rightMargin: root.isCompact ? 10 : 18
                 anchors.topMargin: 10
                 anchors.bottomMargin: 10
-                spacing: root.width < 520 ? 8 : 12
+                spacing: root.isCompact ? 8 : 12
 
                 RoundButton {
                     id: serviceButton
@@ -958,7 +1000,7 @@ ApplicationWindow {
 
             Menu {
                 id: serviceMenu
-                x: appBar.width < 520 ? 8 : 18
+                x: root.isCompact ? 8 : 18
                 y: appBar.height - 4
                 width: Math.min(280, appBar.width - 16)
                 background: Rectangle {
@@ -1010,8 +1052,8 @@ ApplicationWindow {
 
                     ListView {
                         anchors.fill: parent
-                        anchors.leftMargin: root.width < 520 ? 12 : 24
-                        anchors.rightMargin: root.width < 520 ? 12 : 24
+                        anchors.leftMargin: root.isCompact ? 12 : 24
+                        anchors.rightMargin: root.isCompact ? 12 : 24
                         topMargin: 12
                         // Room for the floating Play / Download buttons.
                         bottomMargin: selectedResult !== null ? selectionCard.height + 20 : 12
@@ -1037,14 +1079,14 @@ ApplicationWindow {
 
                         delegate: ItemDelegate {
                             width: ListView.view.width
-                            height: root.width < 520 ? 92 : 80
+                            height: root.isCompact ? 92 : 80
                             onClicked: selectedResult = modelData
 
                             contentItem: RowLayout {
                                 spacing: 12
 
                                 Rectangle {
-                                    Layout.preferredWidth: root.width < 520 ? 74 : 96
+                                    Layout.preferredWidth: root.isCompact ? 74 : 96
                                     Layout.preferredHeight: 58
                                     radius: 8
                                     color: serviceAccentSoft
@@ -1118,7 +1160,7 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         text: modelData.title
                                         color: primaryText
-                                        font.pixelSize: root.width < 520 ? 14 : 16
+                                        font.pixelSize: root.isCompact ? 14 : 16
                                         font.bold: true
                                         elide: Text.ElideRight
                                         wrapMode: Text.Wrap
@@ -1170,8 +1212,8 @@ ApplicationWindow {
                         anchors.left: parent.left
                         anchors.right: parent.right
                         anchors.bottomMargin: 10
-                        anchors.leftMargin: root.width < 520 ? 8 : 20
-                        anchors.rightMargin: root.width < 520 ? 8 : 20
+                        anchors.leftMargin: root.isCompact ? 8 : 20
+                        anchors.rightMargin: root.isCompact ? 8 : 20
                         height: selectionColumn.implicitHeight + 20
                         radius: 14
                         visible: selectedResult !== null
@@ -1297,15 +1339,21 @@ ApplicationWindow {
                                 MouseArea { anchors.fill: parent; onClicked: activeView = 1 }
                             }
 
-                            RowLayout {
+                            // Phones: Play across the full width, Download and
+                            // Playlist below, so no label is cut off (FooPipe#45).
+                            // Wider windows: all three in one row.
+                            GridLayout {
                                 Layout.fillWidth: true
-                                spacing: 10
+                                columns: root.isCompact ? 2 : 3
+                                columnSpacing: 10
+                                rowSpacing: 10
                                 AccentButton {
                                     Layout.fillWidth: true
+                                    Layout.columnSpan: root.isCompact ? 2 : 1
                                     Layout.preferredWidth: 3
                                     implicitHeight: 50
                                     glyph: "\u25b6"
-                                    font.pixelSize: root.width < 520 ? 14 : 16
+                                    font.pixelSize: root.isCompact ? 14 : 16
                                     text: selectedIsLoaded ? "Open player"
                                         : (playerBusy ? "Play this instead" : "Play")
                                     onClicked: selectedIsLoaded ? activeView = 6 : playSelected()
@@ -1315,7 +1363,7 @@ ApplicationWindow {
                                     Layout.preferredWidth: 2
                                     implicitHeight: 50
                                     primary: false
-                                    font.pixelSize: root.width < 520 ? 14 : 16
+                                    font.pixelSize: root.isCompact ? 14 : 16
                                     glyph: selectedDownload && selectedDownload.state === "finished" ? "\u2713" : "\u2193"
                                     text: selectedDownload && selectedDownload.state === "finished" ? "Saved" : "Download"
                                     onClicked: downloadSelected()
@@ -1326,7 +1374,7 @@ ApplicationWindow {
                                     implicitHeight: 50
                                     primary: false
                                     visible: selectedResult !== null && !selectedResult.local
-                                    font.pixelSize: root.width < 520 ? 14 : 16
+                                    font.pixelSize: root.isCompact ? 14 : 16
                                     glyph: "+"
                                     text: "Playlist"
                                     onClicked: addSelectedToPlaylist()
@@ -1461,12 +1509,12 @@ ApplicationWindow {
                                         implicitWidth: 52
                                         implicitHeight: 44
                                         glyph: "\u25b6"
-                                        text: root.width < 520 ? "" : "Play"
+                                        text: root.isCompact ? "" : "Play"
                                         onClicked: playSavedFile(modelData)
                                     }
                                     Button {
                                         implicitWidth: 44
-                                        text: root.width < 520 ? "\u2715" : "Delete"
+                                        text: root.isCompact ? "\u2715" : "Delete"
                                         onClicked: {
                                             deleteDialog.file = modelData
                                             deleteDialog.open()
@@ -1884,7 +1932,7 @@ ApplicationWindow {
 
                         ColumnLayout {
                             id: settingsContent
-                            x: root.width < 520 ? 12 : 24
+                            x: root.isCompact ? 12 : 24
                             width: root.width < 568 ? root.width - 24 : Math.min(720, root.width - 48)
                             y: 16
                             spacing: 12
@@ -1965,6 +2013,35 @@ ApplicationWindow {
                                         onToggled: setAutoplay(checked)
                                         contentItem: Text { text: parent.text; color: primaryText; leftPadding: parent.indicator.width + 8; verticalAlignment: Text.AlignVCenter }
                                     }
+                                    Text { text: "Video quality"; color: secondaryText }
+                                    ComboBox {
+                                        id: videoQualityBox
+                                        Layout.fillWidth: true
+                                        palette.text: primaryText
+                                        palette.button: surfaceBackground
+                                        palette.buttonText: primaryText
+                                        palette.base: surfaceBackground
+                                        palette.highlight: serviceAccent
+                                        background: Rectangle { radius: 6; color: surfaceBackground; border.color: isDarkTheme ? "#475569" : "#d7dfdb" }
+                                        // Stored values, see core/playback/StreamSelection.h.
+                                        readonly property var values: ["best", "1080", "720", "480", "low"]
+                                        model: ["Best available", "Up to 1080p", "Up to 720p", "Up to 480p", "Lowest (data saver)"]
+                                        Component.onCompleted: currentIndex = Math.max(0, values.indexOf(upipeApp.getSetting("videoQuality", "720").toString()))
+                                        onActivated: setPreference("videoQuality", values[currentIndex])
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "For videos offered in several sizes, such as media.ccc talks. Applies from the next video."
+                                        color: secondaryText
+                                        font.pixelSize: 12
+                                        wrapMode: Text.WordWrap
+                                    }
+                                    Switch {
+                                        text: "Audio only (no video)"
+                                        checked: upipeApp.getSetting("audioOnly", "false").toString() === "true"
+                                        onToggled: setPreference("audioOnly", checked ? "true" : "false")
+                                        contentItem: Text { text: parent.text; color: primaryText; leftPadding: parent.indicator.width + 8; verticalAlignment: Text.AlignVCenter; wrapMode: Text.WordWrap }
+                                    }
                                     Switch {
                                         text: "Background playback"
                                         checked: upipeApp.getSetting("backgroundPlayback", "false").toString() === "true"
@@ -2027,7 +2104,7 @@ ApplicationWindow {
 
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: playerFullScreen ? 0 : (root.width < 520 ? 12 : 24)
+                anchors.margins: playerFullScreen ? 0 : (root.isCompact ? 12 : 24)
                 spacing: playerFullScreen ? 0 : 10
 
                 RowLayout {
@@ -2356,7 +2433,7 @@ ApplicationWindow {
                         implicitHeight: 54
                         leftPadding: 4
                         rightPadding: 4
-                        font.pixelSize: root.width < 520 ? 15 : 16
+                        font.pixelSize: root.isCompact ? 15 : 16
                         glyph: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "❚❚" : "▶"
                         text: mediaPlayer.playbackState === MediaPlayer.PlayingState ? "Pause" : "Play"
                         enabled: mediaPlayer.source.toString().length > 0
@@ -2380,17 +2457,73 @@ ApplicationWindow {
                         Layout.preferredWidth: 2
                         primary: false
                         font.pixelSize: 14
-                        Layout.maximumWidth: root.width < 520 ? 56 : 200
+                        Layout.maximumWidth: root.isCompact ? 56 : 200
                         leftPadding: 4
                         rightPadding: 4
                         glyph: "■"
-                        text: root.width < 520 ? "" : "Stop"
+                        text: root.isCompact ? "" : "Stop"
                         enabled: mediaPlayer.source.toString().length > 0 || upipeApp.workInProgress
                         onClicked: {
                             userStopped = true
+                            startWatchdog.stop()
                             upipeApp.cancelPendingPlayback()
                             awaitingPlayback = false
                             upipeApp.stopPlayback()
+                        }
+                    }
+                }
+
+                // Shown when the video didn't start (FooPipe#48): play the sound only,
+                // once or from now on.
+                Rectangle {
+                    Layout.fillWidth: true
+                    visible: videoFailed && !playerFullScreen
+                    implicitHeight: videoFailedColumn.implicitHeight + 24
+                    radius: 8
+                    color: surfaceBackground
+                    border.color: serviceAccent
+
+                    ColumnLayout {
+                        id: videoFailedColumn
+                        anchors.fill: parent
+                        anchors.margins: 12
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "The video did not start. Play the sound instead?"
+                            color: primaryText
+                            wrapMode: Text.WordWrap
+                        }
+                        GridLayout {
+                            Layout.fillWidth: true
+                            columns: root.isCompact ? 1 : 2
+                            columnSpacing: 8
+                            rowSpacing: 8
+                            AccentButton {
+                                Layout.fillWidth: true
+                                glyph: "\u266b"
+                                text: "Play audio only"
+                                onClicked: {
+                                    videoFailed = false
+                                    audioFallbackTried = true
+                                    awaitingPlayback = true
+                                    upipeApp.playAudioOnly()
+                                }
+                            }
+                            AccentButton {
+                                Layout.fillWidth: true
+                                primary: false
+                                text: "Always audio only"
+                                onClicked: {
+                                    setPreference("audioOnly", "true")
+                                    videoFailed = false
+                                    audioFallbackTried = true
+                                    awaitingPlayback = true
+                                    upipeApp.playAudioOnly()
+                                    showToast("Audio only is on. Switch it off in Settings \u203a Player.")
+                                }
+                            }
                         }
                     }
                 }
@@ -2473,7 +2606,7 @@ ApplicationWindow {
                     Text { text: "Volume"; color: secondaryText }
                     Slider {
                         id: volumeSlider
-                        Layout.preferredWidth: root.width < 520 ? 140 : 220
+                        Layout.preferredWidth: root.isCompact ? 140 : 220
                         from: 0
                         to: 1
                         stepSize: 0.05
@@ -2562,7 +2695,7 @@ ApplicationWindow {
 
         Rectangle {
             Layout.fillWidth: true
-            Layout.preferredHeight: root.width < 520 ? 68 : 72
+            Layout.preferredHeight: root.isCompact ? 68 : 72
             visible: activeView !== 6
             color: surfaceBackground
 
@@ -2590,13 +2723,13 @@ ApplicationWindow {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData.icon
-                                font.pixelSize: root.width < 520 ? 19 : 21
+                                font.pixelSize: root.isCompact ? 19 : 21
                                 color: activeView === index ? serviceAccent : secondaryText
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData.label
-                                font.pixelSize: root.width < 520 ? 10 : 12
+                                font.pixelSize: root.isCompact ? 10 : 12
                                 color: activeView === index ? serviceAccent : secondaryText
                             }
                         }
@@ -2615,6 +2748,59 @@ ApplicationWindow {
 
     }
 
+    // media-hub sometimes drops a new HTTP stream right after a switch
+    // (GST_STREAM_ERROR_FAILED in its log, e.g. on Next in a playlist): it
+    // resets its pipeline, never tells the app, and the player sits at 0:00
+    // showing the old picture. If a new source shows no progress, reload it
+    // once; if that fails too, stop and say so instead of looking stuck.
+    property int startRetries: 0
+    // The watchdog's reload passes through an empty source, which media-hub
+    // answers with "Failed to open uri"; ignore errors while it reloads (FooPipe#49).
+    property bool reloadingSource: false
+    // The video didn't start even after the reload: offer the audio stream
+    // instead (some devices can't decode video at all, FooPipe#48).
+    property bool videoFailed: false
+    property bool audioFallbackTried: false
+
+    Timer {
+        id: reloadGuard
+        interval: 3000
+        onTriggered: reloadingSource = false
+    }
+
+    Timer {
+        id: startWatchdog
+        interval: 20000
+        onTriggered: {
+            const source = upipeApp.playbackSource.toString()
+            // Ask the app whether it wants to play, not mediaPlayer: when
+            // media-hub hangs (FooPipe#48) the player's own state is meaningless.
+            if (userStopped || source.length === 0 || mediaPlayer.position > 0
+                    || upipeApp.playbackState !== 1)
+                return
+            if (startRetries < 1) {
+                startRetries += 1
+                upipeApp.status = "The stream did not start, trying again..."
+                sourceChangedAt = Date.now()
+                reloadingSource = true
+                reloadGuard.restart()
+                mediaPlayer.stop()
+                mediaPlayer.source = ""
+                mediaPlayer.source = source
+                mediaPlayer.play()
+                restart()
+            } else {
+                awaitingPlayback = false
+                const audio = upipeApp.extractedVideo.audioStreams || []
+                videoFailed = !audioFallbackTried && audio.length > 0
+                upipeApp.status = videoFailed
+                    ? "The video did not start on this device."
+                    : "Could not start this stream. Press Play to try again."
+                upipeApp.stopPlayback()
+            }
+        }
+    }
+
     MediaPlayer {
         id: mediaPlayer
         autoPlay: false
@@ -2622,6 +2808,13 @@ ApplicationWindow {
         onPositionChanged: {
             if (position < 0 || (duration > 0 && position > duration))
                 return
+            if (position > 0 && startWatchdog.running) {
+                startWatchdog.stop()
+                // The retry worked: replace "trying again..." with the
+                // normal status.
+                if (startRetries > 0)
+                    upipeApp.status = "Player ready"
+            }
             if (pendingSeek >= 0) {
                 // Seek lands on a keyframe, possibly a few seconds early.
                 if (Math.abs(position - pendingSeek) > 5000)
@@ -2656,6 +2849,8 @@ ApplicationWindow {
             userStopped = false
         }
         onError: {
+            if (reloadingSource)
+                return
             if (error !== MediaPlayer.NoError) {
                 awaitingPlayback = false
                 upipeApp.status = errorString
@@ -2696,8 +2891,13 @@ ApplicationWindow {
         }
         function onPlaybackSourceChanged() {
             sourceChangedAt = Date.now()
+            startRetries = 0
             mediaPlayer.stop()
             mediaPlayer.source = upipeApp.playbackSource
+            if (upipeApp.playbackSource.toString().length > 0)
+                startWatchdog.restart()
+            else
+                startWatchdog.stop()
         }
         function onPlaybackStateChanged() {
             if (upipeApp.playbackState === 1)
